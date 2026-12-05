@@ -80,6 +80,13 @@
 
 ## Implementation checklist
 
-<!-- Added when work STARTS. -->
-
-- [ ]
+- [ ] Task file: this checklist
+- [ ] `.clang-format` and `.githooks/pre-commit`
+- [ ] Tests first: `scripts/test_check_format.py`, seen failing
+- [ ] `scripts/check-format.sh` until the tests pass
+- [ ] Baseline commit (formatting only) and the whitespace comparison
+- [ ] `.git-blame-ignore-revs`
+- [ ] `.github/workflows/pr-validation.yml`
+- [ ] Acceptance: full check from the empty tree, clean build, hook behavior
+- [ ] Docs: `CLAUDE.md`
+- [ ] GitHub (Jeff): the three jobs green; a throwaway bad commit turns `format` and `build` red
