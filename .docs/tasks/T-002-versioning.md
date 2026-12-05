@@ -24,11 +24,13 @@
   - `resolve_version(base_version: str, head_tags: list[str], commit_count: int | None) -> str`: pure, the unit-test seam. `commit_count=None` means git failed.
   - **CLI** `python3 scripts/version_gen.py [--repo PATH] [--deps]`. `--repo` defaults to the parent of `scripts/`.
     - Without `--deps`: prints the version on stdout. Exits 0 when git answered, or 3 when it fell back, with the reason on stderr.
-    - With `--deps`: prints one absolute path per line, existing files only, whose change must re-run CMake configure:
+    - With `--deps`: prints one absolute path per line, existing paths only, whose change must re-run CMake configure:
       - `VERSION`
       - git's `HEAD` (`git rev-parse --git-path HEAD`, which is worktree-aware)
-      - the loose ref HEAD points to, when it exists
+      - the loose ref HEAD points to, when it exists. When it doesn't (the branch is packed, e.g. after `git gc`), the nearest existing directory above where it would be.
       - `packed-refs`, when it exists
+
+      *Amended 2026-12-05 during implementation:* the original list had no entry for a packed branch. The next commit then creates a loose ref and touches none of the listed files, so the build kept the old number (Review focus 4). Creating that file changes its directory's mtime, which is what Ninja compares. Pinned by `test_commit_after_pack_refs_touches_a_listed_path`.
 
       Always exits 0; on git failure it prints only `VERSION`.
   - T-004's `next_tag.py` imports `read_base_version` and `VERSION_TAG_RE`.
@@ -60,6 +62,7 @@
    - **`--deps`:**
      - On a branch: lists `VERSION`, `HEAD` and `refs/heads/<branch>`.
      - After `git pack-refs --all`: lists `packed-refs`, and every listed path exists (review focus 4).
+     - After `git pack-refs --all`, a new commit on the branch changes the mtime of at least one listed path (amended, see Contract).
      - Detached HEAD: lists `HEAD` and no ref file.
    - Run: `python3 -m unittest discover -s scripts -p 'test_*.py' -v`. All fail before step 2.
 2. **Implement `scripts/version_gen.py`** to the contract until the tests pass.
@@ -95,9 +98,9 @@
 
 ## Implementation checklist
 
-- [ ] Task file: this checklist
-- [ ] Tests first: `scripts/test_version_gen.py`, seen failing
-- [ ] `scripts/version_gen.py` until the tests pass
+- [x] Task file: this checklist
+- [x] Tests first: `scripts/test_version_gen.py`, seen failing
+- [x] `scripts/version_gen.py` until the tests pass
 - [ ] `VERSION` and the root `CMakeLists.txt` hook-up
 - [ ] Acceptance: `project_version`, commit bump, tag, git-failure warning, no reconfigure loop
 - [ ] Docs: `CLAUDE.md`, `scripts/README.md`
