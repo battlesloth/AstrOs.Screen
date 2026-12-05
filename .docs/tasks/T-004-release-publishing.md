@@ -121,3 +121,6 @@ Findings:
   - A manual `RC Build` run off `main` fails instead of tagging.
   - `package.sh` takes the app file names from `project_description.json`.
 - **As pinned, `next_rc_tag` keeps issuing RCs after `v<VERSION>` is released** (if `VERSION` wasn't bumped after the cut): `test_other_versions_and_releases_ignored`. A guard would be a contract change; noted for Jeff.
+- **Final review fixes (2026-12-05):**
+  - `package.sh` now also reads `esp_app_desc_t.version` from the app binary. A reconfigure without a build had packaged `1.0.0-dev.46`'s `main.bin` as `-dev.47` (RED→GREEN in a throwaway clone).
+  - The failed-build runbook: "Re-run failed jobs" keeps compute-tag's tag, which corrects Context's "a re-run takes the next RC number".

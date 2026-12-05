@@ -10,8 +10,8 @@
 #   astros-screen-<version>-<variant>-app.bin     the app only
 #   astros-screen-<version>-<variant>.elf         symbols
 #
-# Refuses, writing nothing, unless the build's embedded version (build/project_description.json)
-# equals <version>: a file's name must never claim a version its binary doesn't carry.
+# Refuses, writing nothing, unless both build/project_description.json and the app binary itself
+# carry <version>: a file's name must never claim a version its binary doesn't carry.
 
 set -euo pipefail
 
@@ -38,6 +38,23 @@ if [ "$built" != "$version" ]; then
     exit 1
 fi
 
+# The JSON is written at configure time; a reconfigure without a build pairs it with an older app.
+# So also read the version the app binary itself carries: esp_app_desc_t starts at 0x20 (after the
+# image and first segment headers), and its version[32] field at 0x30.
+app_bin=$build/$(field app_bin)
+embedded=$(python3 - "$app_bin" <<'PY'
+import sys
+head = open(sys.argv[1], "rb").read(0x50)
+if len(head) < 0x50 or int.from_bytes(head[0x20:0x24], "little") != 0xABCD5432:
+    sys.exit(f"package: no app descriptor at 0x20 in {sys.argv[1]}")
+print(head[0x30:0x50].split(b"\0")[0].decode("utf-8", "replace"))
+PY
+)
+if [ "$embedded" != "$version" ]; then
+    echo "package: $app_bin embeds version $embedded, not $version (configured but not rebuilt?); run ./idf.sh build" >&2
+    exit 1
+fi
+
 name=astros-screen-$version-$variant
 out=$root/artifacts
 mkdir -p "$out"
@@ -45,7 +62,7 @@ tmp=$(mktemp -d "$out/.package.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 
 (cd "$build" && esptool.py --chip esp32s3 merge_bin -o "$tmp/$name-flash.bin" @flash_args) >&2
-cp "$build/$(field app_bin)" "$tmp/$name-app.bin"
+cp "$app_bin" "$tmp/$name-app.bin"
 cp "$build/$(field app_elf)" "$tmp/$name.elf"
 mv "$tmp/$name-flash.bin" "$tmp/$name-app.bin" "$tmp/$name.elf" "$out/"
 
