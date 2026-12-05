@@ -95,6 +95,10 @@
 
 ## Implementation checklist
 
-<!-- Added when work STARTS. -->
-
-- [ ]
+- [ ] Task file: this checklist
+- [ ] Tests first: `scripts/test_version_gen.py`, seen failing
+- [ ] `scripts/version_gen.py` until the tests pass
+- [ ] `VERSION` and the root `CMakeLists.txt` hook-up
+- [ ] Acceptance: `project_version`, commit bump, tag, git-failure warning, no reconfigure loop
+- [ ] Docs: `CLAUDE.md`, `scripts/README.md`
+- [ ] Bench (Jeff): the `App version:` boot line
