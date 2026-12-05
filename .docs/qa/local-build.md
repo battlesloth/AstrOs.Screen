@@ -48,7 +48,7 @@ Covers building, flashing and monitoring the Screen through `./idf.sh` (T-001), 
 - The WiFi indicator turns green.
 - Sync replaces the button names with the Server's Remote Control config.
 - The button runs its script on the droid, and Panic Stop stops it.
-- Known failure (2026-12-05): Panic Stop gets a 404 from AstrOs.Server v0.2.0 and later (`PLAN.md` Backlog).
+- Known failure (2026-12-05): Panic Stop gets a 404. The firmware still sends the panic request AstrOs.Server dropped in v0.2.0 (`PLAN.md` Backlog).
 
 ### 5. Build from a subdirectory
 1. `cd main && ../idf.sh build`

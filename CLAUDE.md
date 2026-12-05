@@ -141,10 +141,11 @@ UI event handlers (`onScript1`…`onScript9`, `onPanicStop`, `onBack` / `onForwa
 ### The AstrOs.Server contract
 
 - **Sync:** `GET /api/remotecontrolsync` returns `{ "pages": [ [ {name, command} ×9 ], … ] }`. The Screen stores the body as `scripts.json` on the SD card.
-- **Trigger:** `GET /api/remotecontrol?id=<command>` runs a script; `id=panic` is panic stop.
+- **Trigger:** `GET /api/remotecontrol?id=<command>` runs the button's script or playlist. Commands are opaque ids from the sync: the Server runs `s…` as a script and `p…` as a playlist.
+- **Panic stop:** AstrOs.Server moved it to `POST /api/panicStop` in v0.2.0. The firmware still sends `GET /api/remotecontrol?id=panic`, which now gets a 404 (`PLAN.md` Backlog).
 - **Auth:** every request sends the API key from the Server's Utility page in an `x-token` header.
 
-This is a cross-repo contract (Server side: `astros_api/src/controllers/remote_config_controller.ts`). It isn't written down as a spec yet (`PLAN.md` Backlog); until it is, treat these shapes as pinned. Any change is designed with AstrOs.Server's plan, not inside an implementation task.
+**AstrOs.Server's API is the reference: when the Screen and the Server disagree, the Screen is out of date** (Jeff, 2026-12-05). Server side: `astros_api/src/api_server.ts` (`/remotecontrol`, `/panicStop`) and `astros_api/src/controllers/remote_config_controller.ts` (the sync). It isn't written down as a spec yet (`PLAN.md` Backlog). Changing the Screen's side is designed with AstrOs.Server's plan, not inside an implementation task.
 
 ### SquareLine Studio (as it works today)
 
