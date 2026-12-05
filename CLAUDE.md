@@ -17,7 +17,15 @@ AstrOs.Screen is ESP-IDF firmware for a portable touch-screen remote for AstrOs,
 
 ### Release workflow
 
-**Status:** being built as `PLAN.md` § Release pipeline (T-001–T-004), from the approved design `.docs/specs/20261205-1114-workflow-and-release-pipeline-design.md`. Until T-004 lands, nothing below is automated. Each task updates this section as its piece lands.
+**Status:** being built as `PLAN.md` § Release pipeline (T-001–T-004), from the approved design `.docs/specs/20261205-1114-workflow-and-release-pipeline-design.md`. Versioning (below) is live since T-002; tagging and publishing (the numbered model) arrive with T-004. Each task updates this section as its piece lands.
+
+**Versioning (T-002):** `VERSION` (repo root, e.g. `1.0.0`) holds the version being worked toward. At configure time `scripts/version_gen.py` turns it into the firmware version:
+
+- **HEAD carries version tags** (`vX.Y.Z` or `vX.Y.Z-RC.N`): the highest release tag, else the highest RC, without the `v`. A commit tagged both `v1.0.0-RC.3` and `v1.0.0` builds as `1.0.0`.
+- **Otherwise:** `<VERSION>-dev.<N>`, with N = `git rev-list --count HEAD` (all commits, not since the last tag, so `develop`'s number keeps climbing even though RC tags sit on `main`).
+- **git unusable** (not a repo, dubious ownership): `<VERSION>-dev.0`, with a CMake warning.
+
+The version shows in the boot log (`App version:      1.0.0-dev.N`), in `esp_app_desc_t.version` (what OTA will compare), and in `build/project_description.json` (`project_version`).
 
 The target model (same as AstrOs.ESP's):
 
@@ -43,6 +51,7 @@ The target model (same as AstrOs.ESP's):
 - **Serial port:** `-p` / `--port`, else `ESPPORT`, else `/dev/ttyUSB0`. Only flashing commands, `monitor` and an explicit `-p` need it, and they fail fast with a clear message when it's missing.
 - **Engine:** `IDF_CONTAINER_ENGINE=docker` switches to docker (CI). Flashing is podman-only.
 - **The first build needs network:** the component manager downloads LVGL and GT911 into `managed_components/` (gitignored) at the versions pinned in `dependencies.lock`. To change a component, edit `main/idf_component.yml`, build, and commit both files; don't hand-edit the lock.
+- **Version and configure:** a commit, a checkout or an edit to `VERSION` re-runs configure on the next build, so the version follows. A new tag alone doesn't: run `./idf.sh reconfigure` after tagging locally. CI always builds clean.
 - **`idf.sh` sets `PYTHONHASHSEED=0`** in the container. ESP-IDF 5.2.2's component manager writes its component list from a Python set, so otherwise every configure can reorder components and rewrite `sdkconfig`'s menu order. If `sdkconfig` shows up modified after a plain build, something bypassed `idf.sh`.
 - A native ESP-IDF v5.2.2 (e.g. the VS Code extension) still builds the project, but it isn't what CI runs. Export `PYTHONHASHSEED=0` there too.
 
@@ -114,7 +123,7 @@ The UI is designed in SquareLine Studio: open `.squareline/AstrOsScreen.spj` and
 
 ## Things that are *not* in the repo (yet)
 
-- No tests, CI, version file, or formatter. These arrive with `PLAN.md` § Release pipeline (T-002–T-004).
+- No CI or formatter yet; these arrive with `PLAN.md` § Release pipeline (T-003–T-004). The only tests are the build scripts' unittests: `python3 -m unittest discover -s scripts -p 'test_*.py'` (host Python; no container needed).
 - No Cursor / Copilot rules. No submodules.
 
 ## Workflow (MANDATORY)

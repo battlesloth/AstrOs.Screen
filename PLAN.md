@@ -5,10 +5,10 @@ Workflow rules: `CLAUDE.md` (Workflow section). Rationale and templates: `.docs/
 ## Status
 
 Active:  Release pipeline (C), starting with local container builds
-Now:     T-002 (version builds from `VERSION` and git). T-001 is merged into `develop` locally; its bench check (flash + monitor on the Screen) is open for Jeff
-Next:    T-003 (PR validation + formatting baseline) → T-004 (RC and release publishing). Then the next project from A, B, D, E, F, in Jeff's order
+Now:     T-003 (PR validation + formatting baseline). T-001 and T-002 are merged into `develop` locally; their bench checks (flash + monitor, the `App version:` boot line) are open for Jeff
+Next:    T-004 (RC and release publishing). Then the next project from A, B, D, E, F, in Jeff's order
 Blocked: bootstrap for Jeff: push `develop`, then set the GitHub default branch to `develop` (design §2). Bench checks need the Screen on USB
-Last:    2026-12-05: T-001 merged locally (`./idf.sh` builds ESP-IDF 5.2.2 under podman; a component-manager hash-seed bug that reordered `sdkconfig` is fixed; bench pending); agentic workflow adopted; release pipeline designed (approved by Jeff) and T-001–T-004 authored
+Last:    2026-12-05: T-002 merged locally (`VERSION` + `scripts/version_gen.py` → `PROJECT_VER`, e.g. `1.0.0-dev.30`; bench pending); T-001 merged locally (`./idf.sh` builds ESP-IDF 5.2.2 under podman; a component-manager hash-seed bug that reordered `sdkconfig` is fixed; bench pending); agentic workflow adopted; release pipeline designed (approved by Jeff) and T-001–T-004 authored
 
 ## Release pipeline (C)
 
@@ -30,7 +30,7 @@ Spec: `.docs/specs/20261205-1114-workflow-and-release-pipeline-design.md` (appro
 5. A malformed release branch (`release/rel_1.0.1`, `release/rel_x`) or a `VERSION` saved with CRLF: fail fast with a clear error, never a garbage tag (T-002, T-004).
 
 - [ ] **T-001**: Build the firmware locally in a pinned ESP-IDF container (`.docs/tasks/T-001-container-build.md`, branch `feature/T-001-container-build`): merged locally 2026-12-05; open until Jeff's bench (flash + monitor)
-- [ ] **T-002**: Version builds from `VERSION` and git (`.docs/tasks/T-002-versioning.md`, branch `feature/T-002-versioning`)
+- [ ] **T-002**: Version builds from `VERSION` and git (`.docs/tasks/T-002-versioning.md`, branch `feature/T-002-versioning`): merged locally 2026-12-05; open until Jeff's bench (`App version:` boot line)
 - [ ] **T-003**: Validate PRs and set the formatting baseline (`.docs/tasks/T-003-pr-validation.md`, branch `ci/T-003-pr-validation`)
 - [ ] **T-004**: Publish RC and release builds to GitHub Releases (`.docs/tasks/T-004-release-publishing.md`, branch `ci/T-004-release-publishing`)
 
