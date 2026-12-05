@@ -5,10 +5,10 @@ Workflow rules: `CLAUDE.md` (Workflow section). Rationale and templates: `.docs/
 ## Status
 
 Active:  Release pipeline (C), starting with local container builds
-Now:     T-001 (build the firmware locally in a pinned ESP-IDF container): task file committed, implementation not started
-Next:    T-002 (versioning) → T-003 (PR validation + formatting baseline) → T-004 (RC and release publishing). Then the next project from A, B, D, E, F, in Jeff's order
-Blocked: bootstrap for Jeff: push `develop`, then set the GitHub default branch to `develop` (design §2). T-001's bench check needs the Screen on USB
-Last:    2026-12-05: agentic workflow adopted; release pipeline designed (approved by Jeff) and T-001–T-004 authored
+Now:     T-002 (version builds from `VERSION` and git). T-001 is merged into `develop` locally; its bench check (flash + monitor on the Screen) is open for Jeff
+Next:    T-003 (PR validation + formatting baseline) → T-004 (RC and release publishing). Then the next project from A, B, D, E, F, in Jeff's order
+Blocked: bootstrap for Jeff: push `develop`, then set the GitHub default branch to `develop` (design §2). Bench checks need the Screen on USB
+Last:    2026-12-05: T-001 merged locally (`./idf.sh` builds ESP-IDF 5.2.2 under podman; a component-manager hash-seed bug that reordered `sdkconfig` is fixed; bench pending); agentic workflow adopted; release pipeline designed (approved by Jeff) and T-001–T-004 authored
 
 ## Release pipeline (C)
 
@@ -29,7 +29,7 @@ Spec: `.docs/specs/20261205-1114-workflow-and-release-pipeline-design.md` (appro
 4. CI's detached-HEAD checkout, and packed refs: the right version, with no reconfigure loop on every build (T-002).
 5. A malformed release branch (`release/rel_1.0.1`, `release/rel_x`) or a `VERSION` saved with CRLF: fail fast with a clear error, never a garbage tag (T-002, T-004).
 
-- [ ] **T-001**: Build the firmware locally in a pinned ESP-IDF container (`.docs/tasks/T-001-container-build.md`, branch `feature/T-001-container-build`)
+- [ ] **T-001**: Build the firmware locally in a pinned ESP-IDF container (`.docs/tasks/T-001-container-build.md`, branch `feature/T-001-container-build`): merged locally 2026-12-05; open until Jeff's bench (flash + monitor)
 - [ ] **T-002**: Version builds from `VERSION` and git (`.docs/tasks/T-002-versioning.md`, branch `feature/T-002-versioning`)
 - [ ] **T-003**: Validate PRs and set the formatting baseline (`.docs/tasks/T-003-pr-validation.md`, branch `ci/T-003-pr-validation`)
 - [ ] **T-004**: Publish RC and release builds to GitHub Releases (`.docs/tasks/T-004-release-publishing.md`, branch `ci/T-004-release-publishing`)
@@ -42,7 +42,7 @@ Jeff's list (2026-12-05), not necessarily in this order. Each gets a seam-discov
 - **B: UI speed.** Speed up the UI, possibly abandoning SquareLine. If SquareLine goes, the `main/ui/` rules in `CLAUDE.md` and T-003's formatter exclusions change.
 - **D: OTA updates over WiFi,** from AstrOs.Server or straight from GitHub Releases.
   - Consumes C's pinned artifact names (`-app.bin` is the OTA payload).
-  - Needs a new partition table: two OTA slots plus `otadata` in 4 MB leaves at most about 1.9 MB per slot, against today's 2 MB factory slot. Check the app size, and whether the board has more flash than `sdkconfig` assumes.
+  - Needs a new partition table: two OTA slots plus `otadata` in 4 MB leaves at most about 1.9 MB per slot, against today's 2 MB factory slot. The app was 1.69 MB on 2026-12-05 (T-001), so it fits with little headroom. Check whether the board has more flash than `sdkconfig` assumes.
   - Screens flashed before D can only move to the new table over USB.
 - **E: Tech-debt and bug hunt** across the firmware.
 - **F: Future features.**

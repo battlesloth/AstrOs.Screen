@@ -1,7 +1,9 @@
 .vscode/
 build/
 managed_components/
-*.lock
 
 .squareline/autosave/
 .squareline/backup/
+
+# Git worktrees (isolated feature branches)
+.worktrees/
