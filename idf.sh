@@ -74,6 +74,11 @@ fi
 # without this, git refuses the repo and the version falls back.
 run+=(-e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e "GIT_CONFIG_VALUE_0=*")
 
+# ESP-IDF 5.2.2's component manager writes the managed-component list from a Python set, so
+# without a fixed hash seed every configure can reorder components, rewriting sdkconfig's
+# menu order (and the link order). Seed 0 reproduces the committed sdkconfig.
+run+=(-e PYTHONHASHSEED=0)
+
 if [ "$needs_port" -eq 1 ]; then
     port=${port_arg:-${ESPPORT:-/dev/ttyUSB0}}
     if [ ! -c "$port" ]; then
