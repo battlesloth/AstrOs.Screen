@@ -1,0 +1,89 @@
+# QA: Local containerized build (`./idf.sh`)
+
+Covers building, flashing and monitoring the Screen through `./idf.sh` (T-001). Run it after any change to `idf.sh`, `dependencies.lock`, `main/idf_component.yml`, the root `CMakeLists.txt`, or the pinned image.
+
+## Preconditions
+
+- Linux host with podman (rootless), user in `dialout` (`id -nG` lists it).
+- Network access for the first build (image pull, about 4.6 GB unpacked; components into `managed_components/`).
+- The repo checked out with a clean tree (`git status --porcelain` prints nothing).
+- For cases 3–4: the Screen (Elecrow WZ8048C050) on USB. Note its port: `ls /dev/ttyUSB* /dev/ttyACM*`.
+- For case 4: AstrOs.Server reachable over WiFi, with a Remote Control config and the API key at hand.
+
+## Test cases
+
+### 1. Clean build
+1. `./idf.sh fullclean && ./idf.sh build`
+2. `ls build/main.bin build/main.elf build/flash_args`
+3. `git status --porcelain`
+
+**Expected:**
+- (1) ends with `Project build complete`, and the size line reads `main.bin binary size 0x… bytes. Smallest app partition is 0x200000 bytes.` (about 1.7 MB as of 2026-12-05).
+- (2) all three files exist and are owned by your user.
+- (3) prints nothing. In particular `sdkconfig` and `dependencies.lock` are not modified.
+
+### 2. Repeat configure leaves `sdkconfig` alone
+1. Run `./idf.sh reconfigure` four times.
+2. `git status --porcelain sdkconfig`
+
+**Expected:** prints nothing after every run. (Before `PYTHONHASHSEED=0` was added, the ESP LCD TOUCH and LVGL menus swapped places on about half the runs.)
+
+### 3. Flash and monitor
+1. Put the Screen in bootloader mode if it doesn't enter it automatically.
+2. `./idf.sh -p <port> flash monitor`
+
+**Expected:**
+- `esptool` writes the bootloader, partition table and app, then the monitor attaches.
+- The boot log shows `ESP-IDF v5.2.2`.
+- The Screen shows the loading screen, then the main screen with nine buttons.
+- Ctrl-] exits the monitor, and the container exits (`podman ps` lists nothing).
+
+### 4. The flashed firmware works end to end
+1. In Settings: scan, pick the SSID, enter the password and connect.
+2. Enter the server IP (router mode) or leave it blank (Server as access point), enter the API key, and Sync.
+3. Close Settings, page through the buttons, press one, then press Panic Stop.
+
+**Expected:**
+- The WiFi indicator turns green.
+- Sync replaces the button names with the Server's Remote Control config.
+- The button runs its script on the droid, and Panic Stop stops it.
+
+### 5. Build from a subdirectory
+1. `cd main && ../idf.sh build`
+
+**Expected:** builds the whole project (same output as case 1). No "CMakeLists.txt not found" error.
+
+### 6. Build in a git worktree
+1. `git worktree add --detach .worktrees/qa-check`
+2. `.worktrees/qa-check/idf.sh build`
+3. `.worktrees/qa-check/idf.sh exec git rev-parse HEAD` and `git -C .worktrees/qa-check rev-parse HEAD`
+4. `git worktree remove --force .worktrees/qa-check`
+
+**Expected:** (2) succeeds; (3) prints the same SHA twice, with no ESP-IDF banner in the first.
+
+## Edge cases / negative tests
+
+### 7. Screen unplugged
+1. With nothing on USB: `ESPPORT=/dev/ttyNOPE ./idf.sh flash`; `echo $?`
+
+**Expected:** immediately prints `idf.sh: serial port /dev/ttyNOPE not found; plug in the Screen or set ESPPORT (e.g. ESPPORT=/dev/ttyACM0)`, and the exit status is `2`. No container starts (no image activity, no delay).
+
+### 8. Wrong port given explicitly
+1. `./idf.sh -p /dev/ttyNOPE monitor`
+
+**Expected:** the same message naming `/dev/ttyNOPE`, exit status `2`.
+
+### 9. Non-flashing commands never ask for the board
+1. With nothing on USB: `./idf.sh exec ls build/main.bin` and `./idf.sh build`.
+
+**Expected:** both run normally. Only commands ending in `flash`, `monitor`, or an explicit `-p` need the port.
+
+### 10. No arguments
+1. `./idf.sh`; `echo $?`
+
+**Expected:** usage text on stderr, exit status `2`.
+
+### 11. Scripted capture
+1. `v=$(./idf.sh exec git describe --always); echo "[$v]"`
+
+**Expected:** prints just the short SHA in brackets. The ESP-IDF environment banner goes to stderr, not into the capture.

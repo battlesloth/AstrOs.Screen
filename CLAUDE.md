@@ -29,9 +29,22 @@ The target model (same as AstrOs.ESP's):
 
 ## Build / flash
 
-**Today:** ESP-IDF **v5.2.2** (the version `sdkconfig` was generated with; only 5.2 has been tested), typically through the VS Code ESP-IDF extension ("ESP-IDF: Build, Flash and Monitor"). Nothing is installed on Jeff's Linux machine except podman.
+`./idf.sh` runs ESP-IDF's `idf.py` inside the pinned `docker.io/espressif/idf:v5.2.2` image (ESP-IDF **v5.2.2**, the version `sdkconfig` was generated with). It is the one build path: podman locally, docker in CI. Requirements: podman (rootless is fine) and, for flashing, membership in `dialout`.
 
-**T-001 replaces this** with `./idf.sh`, which runs `idf.py` inside the pinned `espressif/idf:v5.2.2` image under podman, the same way locally and in CI. Until T-001 lands there is no supported build on this machine.
+```bash
+./idf.sh build                          # → build/main.bin, build/main.elf, build/flash_args
+./idf.sh -p /dev/ttyUSB0 flash monitor  # flash + serial monitor (Ctrl-] exits)
+./idf.sh menuconfig                     # edit sdkconfig, then commit it
+./idf.sh fullclean                      # wipe build/
+./idf.sh exec esptool.py version        # any command in the same container; stdout is clean for $(…)
+```
+
+- It works from any directory and from a git worktree.
+- **Serial port:** `-p` / `--port`, else `ESPPORT`, else `/dev/ttyUSB0`. Only flashing commands, `monitor` and an explicit `-p` need it, and they fail fast with a clear message when it's missing.
+- **Engine:** `IDF_CONTAINER_ENGINE=docker` switches to docker (CI). Flashing is podman-only.
+- **The first build needs network:** the component manager downloads LVGL and GT911 into `managed_components/` (gitignored) at the versions pinned in `dependencies.lock`. To change a component, edit `main/idf_component.yml`, build, and commit both files; don't hand-edit the lock.
+- **`idf.sh` sets `PYTHONHASHSEED=0`** in the container. ESP-IDF 5.2.2's component manager writes its component list from a Python set, so otherwise every configure can reorder components and rewrite `sdkconfig`'s menu order. If `sdkconfig` shows up modified after a plain build, something bypassed `idf.sh`.
+- A native ESP-IDF v5.2.2 (e.g. the VS Code extension) still builds the project, but it isn't what CI runs. Export `PYTHONHASHSEED=0` there too.
 
 Configuration:
 - `sdkconfig` is committed. Change settings with `menuconfig`, not by hand, and commit the resulting `sdkconfig`.
@@ -101,7 +114,7 @@ The UI is designed in SquareLine Studio: open `.squareline/AstrOsScreen.spj` and
 
 ## Things that are *not* in the repo (yet)
 
-- No tests, CI, version file, or formatter. These arrive with `PLAN.md` § Release pipeline (T-001–T-004).
+- No tests, CI, version file, or formatter. These arrive with `PLAN.md` § Release pipeline (T-002–T-004).
 - No Cursor / Copilot rules. No submodules.
 
 ## Workflow (MANDATORY)

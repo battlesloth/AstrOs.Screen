@@ -50,17 +50,17 @@
 
 ## Acceptance criteria
 
-- [ ] `./idf.sh fullclean && ./idf.sh build` succeeds, and `build/main.bin`, `build/main.elf` and `build/flash_args` exist.
-- [ ] After that build, before committing, `git status --porcelain` lists only `?? dependencies.lock` (plus the uncommitted T-001 edits).
-- [ ] From `main/` as the cwd, `../idf.sh build` succeeds.
-- [ ] `ESPPORT=/dev/ttyNOPE ./idf.sh flash` exits 2 with the message above, and `podman ps -a` shows that no container ran.
-- [ ] In a worktree (`git worktree add .worktrees/t001-check`), `./idf.sh build` succeeds, and `./idf.sh exec git rev-parse HEAD` prints the same SHA as `git -C .worktrees/t001-check rev-parse HEAD` on the host. Remove the worktree afterwards.
-- [ ] `./idf.sh exec git describe --always` in the main tree prints a SHA. This catches the "dubious ownership" trap.
+- [x] `./idf.sh fullclean && ./idf.sh build` succeeds, and `build/main.bin`, `build/main.elf` and `build/flash_args` exist.
+- [x] After that build, before committing, `git status --porcelain` lists only `?? dependencies.lock` (plus the uncommitted T-001 edits).
+- [x] From `main/` as the cwd, `../idf.sh build` succeeds.
+- [x] `ESPPORT=/dev/ttyNOPE ./idf.sh flash` exits 2 with the message above, and `podman ps -a` shows that no container ran.
+- [x] In a worktree (`git worktree add .worktrees/t001-check`), `./idf.sh build` succeeds, and `./idf.sh exec git rev-parse HEAD` prints the same SHA as `git -C .worktrees/t001-check rev-parse HEAD` on the host. Remove the worktree afterwards.
+- [x] `./idf.sh exec git describe --always` in the main tree prints a SHA. This catches the "dubious ownership" trap.
 - [ ] **Bench (Jeff, the Screen on USB):**
   - `./idf.sh -p <port> flash monitor` flashes the Screen.
   - The boot log shows ESP-IDF v5.2.2.
   - The Screen reaches the main screen, connects to WiFi and syncs from the Server.
-- [ ] `CLAUDE.md`, the README and `.docs/qa/local-build.md` are updated.
+- [x] `CLAUDE.md`, the README and `.docs/qa/local-build.md` are updated.
 
 ## Out of scope
 
@@ -77,10 +77,24 @@
 
 ## Implementation checklist
 
-- [ ] Task file: this checklist, and the serial rule amended to the pre-flight ruling
-- [ ] `idf.sh`: usage, repo root from the script's location, same-path mounts (plus the git common dir for worktrees), TTY detection, the `safe.directory` env, the serial rule
-- [ ] `.gitignore`: drop `*.lock`, add `.worktrees/`
-- [ ] First build: commit `dependencies.lock`; `sdkconfig` and `sdkconfig.old` unchanged
-- [ ] Acceptance checks: subdirectory, unplugged port, worktree, git inside the container
-- [ ] `CLAUDE.md`, README, `.docs/qa/local-build.md`
+- [x] Task file: this checklist, and the serial rule amended to the pre-flight ruling
+- [x] `idf.sh`: usage, repo root from the script's location, same-path mounts (plus the git common dir for worktrees), TTY detection, the `safe.directory` env, the serial rule
+- [x] `.gitignore`: drop `*.lock`, add `.worktrees/`
+- [x] First build: commit `dependencies.lock`; `sdkconfig` and `sdkconfig.old` unchanged
+- [x] Acceptance checks: subdirectory, unplugged port, worktree, git inside the container
+- [x] `CLAUDE.md`, README, `.docs/qa/local-build.md`
 - [ ] Bench (Jeff): flash + monitor, ESP-IDF v5.2.2 in the boot log, main screen, WiFi, sync
+
+## Results (2026-12-05)
+
+All acceptance criteria except the bench pass. They were scripted and run from scratch on the final commit: clean build, clean tree, `sdkconfig` stable over 4 reconfigures, subdirectory, unplugged port (no container created, per `podman events`), git inside the container, worktree.
+
+- **Toolchain:** ESP-IDF v5.2.2 in `docker.io/espressif/idf:v5.2.2`. A clean build takes about 45 s once the image is pulled (the pull took about 1 min and is 4.6 GB unpacked).
+- **App size:** `main.bin` is 0x1b1520 bytes (about 1.69 MB), 15 % free in the 2 MB factory slot. That matters for project D, where an OTA slot would be at most about 1.9 MB.
+- **Locked components:** `lvgl/lvgl` 8.4.0, `espressif/esp_lcd_touch_gt911` 1.2.2 (with `espressif/esp_lcd_touch` 1.2.1).
+- **`sdkconfig` churn (root cause):** ESP-IDF 5.2.2's component manager (`idf_component_manager/core.py`, `prepare_dep_dirs`) writes `idf_build_component(...)` lines by iterating a Python `set`, so string-hash randomization reorders the managed components on each configure.
+  - The Kconfig menus follow, swapping the ESP LCD TOUCH and LVGL blocks in `sdkconfig`. Unseeded, this flipped 3 runs in 4.
+  - `idf.sh` sets `PYTHONHASHSEED=0`, which is deterministic and reproduces the committed order. No setting ever changed: sorted non-comment lines were identical.
+  - A first theory, that the order depended on `dependencies.lock` existing, was wrong, and a reorder commit made on it was dropped before merge.
+- **Banner on stdout:** the image's entrypoint sourced `export.sh`, which printed about 40 banner lines on stdout and broke `$(./idf.sh exec …)`. `idf.sh` now sources it itself, with `IDF_EXPORT_QUIET=1` and its output on stderr.
+- **Image name:** fully qualified (`docker.io/…`), so rootless podman's short-name resolution never prompts.

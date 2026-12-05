@@ -45,8 +45,16 @@ This poject is currently set up to work on Elecrow 5" LCD display WZ8048C050. Yo
 
 
 ## How to run the project
-Only ESP-IDF v5.2 was tested.
-Using ESP-IDF via the Visual Studio Code extension is recommended. When it is installed, open folder containing this repository in Visual Studio Code, set your screen into bootloader mode, and press "ESP-IDF Build, Flash and Monitor" button. It should build and flash the application.
+The firmware builds with ESP-IDF v5.2.2 inside a container, so the only thing to install is [podman](https://podman.io/) (or docker, with `IDF_CONTAINER_ENGINE=docker`). On Linux, your user must be in the `dialout` group to flash.
+
+```bash
+./idf.sh build                          # first build downloads the toolchain image and components
+./idf.sh -p /dev/ttyUSB0 flash monitor  # put the screen in bootloader mode first; Ctrl-] exits the monitor
+```
+
+The serial port can also be set with `ESPPORT`. `./idf.sh menuconfig` changes the configuration.
+
+You can still build with the Visual Studio Code ESP-IDF extension (ESP-IDF v5.2.2): open the folder, put the screen into bootloader mode, and press "ESP-IDF Build, Flash and Monitor". Set `PYTHONHASHSEED=0` in its environment, or it may reorder `sdkconfig`.
 
 ## Important notes
 The lvgl_macros.h header is used from the root CMakeLists.txt file to setup LVGL custom macros needed to work with ESP-IDF
