@@ -1,6 +1,6 @@
 # QA: Local containerized build (`./idf.sh`)
 
-Covers building, flashing and monitoring the Screen through `./idf.sh` (T-001). Run it after any change to `idf.sh`, `dependencies.lock`, `main/idf_component.yml`, the root `CMakeLists.txt`, or the pinned image.
+Covers building, flashing and monitoring the Screen through `./idf.sh` (T-001), and the firmware version it embeds (T-002). Run it after any change to `idf.sh`, `dependencies.lock`, `main/idf_component.yml`, the root `CMakeLists.txt`, `VERSION`, `scripts/version_gen.py`, or the pinned image.
 
 ## Preconditions
 
@@ -61,29 +61,51 @@ Covers building, flashing and monitoring the Screen through `./idf.sh` (T-001). 
 
 **Expected:** (2) succeeds; (3) prints the same SHA twice, with no ESP-IDF banner in the first.
 
+### 7. Firmware version
+1. `./idf.sh build`, then `python3 scripts/version_gen.py` and `git rev-list --count HEAD`.
+2. Flash and monitor (case 3).
+3. Make a commit (any branch), `./idf.sh build`, and flash again.
+
+**Expected:**
+- (1) the script prints `<VERSION>-dev.<count>`, and the build log has `-- App "main" version: ` with the same string.
+- (2) the boot log shows `App version:      1.0.0-dev.N` with that N.
+- (3) the number goes up by one, without `./idf.sh reconfigure`.
+
 ## Edge cases / negative tests
 
-### 7. Screen unplugged
+### 8. Screen unplugged
 1. With nothing on USB: `ESPPORT=/dev/ttyNOPE ./idf.sh flash`; `echo $?`
 
 **Expected:** immediately prints `idf.sh: serial port /dev/ttyNOPE not found; plug in the Screen or set ESPPORT (e.g. ESPPORT=/dev/ttyACM0)`, and the exit status is `2`. No container starts (no image activity, no delay).
 
-### 8. Wrong port given explicitly
+### 9. Wrong port given explicitly
 1. `./idf.sh -p /dev/ttyNOPE monitor`
 
 **Expected:** the same message naming `/dev/ttyNOPE`, exit status `2`.
 
-### 9. Non-flashing commands never ask for the board
+### 10. Non-flashing commands never ask for the board
 1. With nothing on USB: `./idf.sh exec ls build/main.bin` and `./idf.sh build`.
 
 **Expected:** both run normally. Only commands ending in `flash`, `monitor`, or an explicit `-p` need the port.
 
-### 10. No arguments
+### 11. No arguments
 1. `./idf.sh`; `echo $?`
 
 **Expected:** usage text on stderr, exit status `2`.
 
-### 11. Scripted capture
+### 12. Scripted capture
 1. `v=$(./idf.sh exec git describe --always); echo "[$v]"`
 
 **Expected:** prints just the short SHA in brackets. The ESP-IDF environment banner goes to stderr, not into the capture.
+
+### 13. A local tag needs a reconfigure
+1. `git tag v1.0.0-RC.99`, then `./idf.sh build`.
+2. `./idf.sh reconfigure build`.
+3. `git tag -d v1.0.0-RC.99` and `./idf.sh reconfigure`.
+
+**Expected:** (1) still builds the `-dev.N` version (a tag alone doesn't re-run configure); (2) builds `1.0.0-RC.99`; (3) back to `-dev.N`. Never push a test tag.
+
+### 14. git unusable
+1. `./idf.sh exec env GIT_DIR=/nonexistent idf.py reconfigure`, then `./idf.sh reconfigure`.
+
+**Expected:** (1) prints a CMake warning `version_gen: git unavailable; building as 1.0.0-dev.0` and still configures; the second command restores the real version.

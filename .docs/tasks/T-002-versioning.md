@@ -74,16 +74,16 @@
 
 ## Acceptance criteria
 
-- [ ] `python3 -m unittest discover -s scripts -p 'test_*.py'` passes on the host.
-- [ ] After `./idf.sh build`:
+- [x] `python3 -m unittest discover -s scripts -p 'test_*.py'` passes on the host.
+- [x] After `./idf.sh build`:
   - `build/project_description.json`'s `project_version` equals `1.0.0-dev.<git rev-list --count HEAD>`.
   - `grep -c` of that string in `build/main.bin` is at least 1.
-- [ ] On a scratch branch, `git commit --allow-empty -m scratch` then `./idf.sh build` (no reconfigure, no fullclean) gives `project_version` N+1. Delete the scratch branch afterwards.
-- [ ] A local tag `v1.0.0-RC.99` on HEAD, then `./idf.sh reconfigure build`, gives `project_version` `1.0.0-RC.99`. Delete the tag afterwards; it is never pushed.
-- [ ] `./idf.sh exec env GIT_DIR=/nonexistent idf.py reconfigure` prints the CMake warning naming `1.0.0-dev.0`. Run `./idf.sh reconfigure` afterwards.
-- [ ] Two `./idf.sh build`s in a row: the second doesn't re-run configure (no "-- Configuring done" line), so there is no reconfigure loop.
+- [x] On a scratch branch, `git commit --allow-empty -m scratch` then `./idf.sh build` (no reconfigure, no fullclean) gives `project_version` N+1. Delete the scratch branch afterwards.
+- [x] A local tag `v1.0.0-RC.99` on HEAD, then `./idf.sh reconfigure build`, gives `project_version` `1.0.0-RC.99`. Delete the tag afterwards; it is never pushed.
+- [x] `./idf.sh exec env GIT_DIR=/nonexistent idf.py reconfigure` prints the CMake warning naming `1.0.0-dev.0`. Run `./idf.sh reconfigure` afterwards.
+- [x] Two `./idf.sh build`s in a row: the second doesn't re-run configure (no "-- Configuring done" line), so there is no reconfigure loop.
 - [ ] **Bench (Jeff):** the boot log shows `App version:      1.0.0-dev.N`.
-- [ ] Docs updated.
+- [x] Docs updated.
 
 ## Out of scope
 
@@ -101,7 +101,25 @@
 - [x] Task file: this checklist
 - [x] Tests first: `scripts/test_version_gen.py`, seen failing
 - [x] `scripts/version_gen.py` until the tests pass
-- [ ] `VERSION` and the root `CMakeLists.txt` hook-up
-- [ ] Acceptance: `project_version`, commit bump, tag, git-failure warning, no reconfigure loop
-- [ ] Docs: `CLAUDE.md`, `scripts/README.md`
+- [x] `VERSION` and the root `CMakeLists.txt` hook-up
+- [x] Acceptance: `project_version`, commit bump, tag, git-failure warning, no reconfigure loop
+- [x] Docs: `CLAUDE.md`, `scripts/README.md`
 - [ ] Bench (Jeff): the `App version:` boot line
+
+## Results (2026-12-05)
+
+All acceptance criteria except the bench pass, scripted and run from scratch on the final commit:
+
+- 20 unittests pass on the host (Python 3.12) and in the container (3.10).
+- `project_version` is `1.0.0-dev.30`, and the string is in `main.bin`.
+- An empty commit builds as `-dev.31` with no manual reconfigure.
+- A local `v1.0.0-RC.99` tag builds as `1.0.0-RC.99`.
+- With `GIT_DIR=/nonexistent`, configure warns `version_gen: git unavailable; building as 1.0.0-dev.0`.
+- Back-to-back builds don't re-run configure.
+- Review focus 4, checked in a throwaway clone: after `git pack-refs --all`, the next commit builds as the new number, and a detached HEAD builds with its own count. Neither loops.
+
+Other findings:
+- **Contract amended:** `--deps` for a packed branch ref; see the note in Contract. The pinned list would have left the first commit after `git gc` building with the previous number. A RED unittest proved it before the fix.
+- **`read_base_version` lets a missing `VERSION` raise;** the CLI maps that to `0.0.0` with a warning. T-004's `next_tag.py` must fail rather than tag `v0.0.0`.
+- **Builds before this task** (`git checkout` of an older commit) get ESP-IDF's own `git describe` version, e.g. `710cd0f`, because they predate the hook.
+- `scripts/__pycache__/` is now gitignored (the tests import the module).
