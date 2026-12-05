@@ -12,6 +12,13 @@ AstrOs.Screen is ESP-IDF firmware for a portable touch-screen remote for AstrOs,
 - **Doc-only carve-out:** changes limited to `CLAUDE.md`, `README.md`, `PLAN.md`, `.docs/`, or other prose files may be committed directly to `develop`. Anything build-affecting always rides a branch + PR.
 - **`main` is reserved for release-candidate cuts.** Direct commits to `main` are forbidden: they bypass the RC build pipeline that fires on `push: branches: [main]` and would pollute the RC stream. Always integrate through PR.
 - **`release/rel_X.Y` branches** are cut from `main` when a version is ready to ship. Bug fixes for a released line target the relevant `release/rel_*` branch; forward-port vs backport is decided case by case.
+- **Branch protection (GitHub, same settings as AstrOs.ESP):** `main`, `develop` and `release/*` each need a PR with:
+  - the three PR validation checks passing from GitHub Actions, on a branch up to date with its target;
+  - one approval, which a later push cancels;
+  - every review conversation resolved.
+
+  Force pushes and branch deletion are blocked. Admins are exempt, which is how Jeff merges his own PRs and pushes doc-only commits straight to `develop`. Merged PR branches are deleted automatically; protected branches never are. Tags aren't covered, so the RC and release workflows push their tags unhindered.
+- **The required checks are matched by job `name:`**: `Build (ESP-IDF v5.2.2 container)`, `clang-format (changed files)`, `Build-script unit tests`. Renaming, adding or removing a job in `pr-validation.yml` means updating all three rules (Settings → Branches) in step. Otherwise PRs wait forever for a check that never reports.
 - **When using Claude Code to commit on this repo:** always confirm `git branch --show-current` is not `main` before committing. If it is, stop and switch to `develop` (or a feature branch) first.
 - The agent never pushes and never merges. Jeff pushes (VS Code) and merges.
 
@@ -84,7 +91,7 @@ Configuration:
 - `.clang-format` (clang-format **18.1.8**) covers everything except `main/ui/`, `.squareline/` (SquareLine output) and `components/` (vendor drivers).
 - **The hook:** activate it once per clone with `git config core.hooksPath .githooks`. It formats staged C/C++ files and re-stages them. A file that is only partly staged is left alone and named, so unstaged hunks never slip into the commit.
 - **Checking by hand:** `scripts/check-format.sh origin/develop HEAD` checks what you changed. clang-format is `$CLANG_FORMAT`, else on `PATH`, else `~/.platformio/penv/bin/clang-format`; `pip install 'clang-format==18.1.8'` gets it.
-- **`.github/workflows/pr-validation.yml`** runs on PRs to `develop`, `main` and `release/rel_*`, with three jobs:
+- **`.github/workflows/pr-validation.yml`** runs on PRs to `develop`, `main` and `release/rel_*`, with three jobs. Branch protection requires each one by name (§ Branching and merge workflow).
   - `build`: `./idf.sh build` with docker.
   - `format`: `check-format.sh` from the PR's merge base.
   - `script-tests`: the `scripts/` unittests on Python 3.10.
