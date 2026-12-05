@@ -18,13 +18,9 @@ QueueHandle_t AstrOsHttpClient::queue;
 
 AstrOsHttpClient httpClient;
 
-AstrOsHttpClient::AstrOsHttpClient()
-{
-}
+AstrOsHttpClient::AstrOsHttpClient() {}
 
-AstrOsHttpClient::~AstrOsHttpClient()
-{
-}
+AstrOsHttpClient::~AstrOsHttpClient() {}
 
 void AstrOsHttpClient::Init(QueueHandle_t queue, char *apiKey)
 {
@@ -208,8 +204,8 @@ esp_err_t httpSyncHandler(esp_http_client_event_t *evt)
             memset(evt->user_data, 0, MAX_HTTP_OUTPUT_BUFFER);
         }
         /*
-         *  Check for chunked encoding is added as the URL for chunked encoding used in this example returns binary data.
-         *  However, event handler can also be used in case chunked encoding is used.
+         *  Check for chunked encoding is added as the URL for chunked encoding used in this example returns binary
+         * data. However, event handler can also be used in case chunked encoding is used.
          */
         if (!esp_http_client_is_chunked_response(evt->client))
         {
@@ -229,7 +225,8 @@ esp_err_t httpSyncHandler(esp_http_client_event_t *evt)
                 int content_len = esp_http_client_get_content_length(evt->client);
                 if (output_buffer == NULL)
                 {
-                    // We initialize output_buffer with 0 because it is used by strlen() and similar functions therefore should be null terminated.
+                    // We initialize output_buffer with 0 because it is used by strlen() and similar functions therefore
+                    // should be null terminated.
                     output_buffer = (char *)calloc(content_len + 1, sizeof(char));
                     output_len = 0;
                     if (output_buffer == NULL)

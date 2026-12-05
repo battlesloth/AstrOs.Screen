@@ -1,0 +1,28 @@
+---
+# AstrOs.Screen C/C++ formatting rules: AstrOs.ESP's file plus SortIncludes: Never.
+# Based on LLVM defaults with overrides matching the existing code: Allman braces, 4-space
+# indent, a 120-column limit. Checked with clang-format 18.1.8 (PyPI clang-format==18.1.8).
+#
+# Not applied to main/ui/ and .squareline/ (SquareLine Studio output) or components/ (vendor
+# display drivers). The hook, scripts/check-format.sh and CI share that list.
+#
+# Overrides (relative to LLVM defaults):
+#   IndentWidth: 4               — matches existing code
+#   ColumnLimit: 120             — fits two panes side-by-side on a typical monitor
+#   PointerAlignment: Right      — the `char *foo` / `uint8_t *data` convention
+#   BreakBeforeBraces: Allman    — brace-on-next-line throughout the codebase
+#   AllowShortFunctionsOnASingleLine: Empty  — collapse empty bodies: `Foo() {}`
+#   AccessModifierOffset: -4     — `public:`/`private:` at column 0 inside classes
+#   NamespaceIndentation: All    — indent inside namespace blocks
+#   SortIncludes: Never          — include order can matter (e.g. freertos/FreeRTOS.h first), and it
+#                                  keeps reformatting whitespace-only, so "no behavior change" stays checkable
+BasedOnStyle: LLVM
+IndentWidth: 4
+ColumnLimit: 120
+PointerAlignment: Right
+BreakBeforeBraces: Allman
+AllowShortFunctionsOnASingleLine: Empty
+AccessModifierOffset: -4
+NamespaceIndentation: All
+SortIncludes: Never
+---

@@ -11,12 +11,15 @@
 static const char *TAG = "NvsManager";
 
 // Helper function to clean strings by removing non-printable characters
-static void cleanString(char *str) {
+static void cleanString(char *str)
+{
     char *src = str;
     char *dst = str;
-    
-    while (*src) {
-        if (isprint((unsigned char)*src) && *src != '\t' && *src != '\n' && *src != '\r') {
+
+    while (*src)
+    {
+        if (isprint((unsigned char)*src) && *src != '\t' && *src != '\n' && *src != '\r')
+        {
             *dst = *src;
             dst++;
         }

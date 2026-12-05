@@ -56,15 +56,15 @@
 
 ## Acceptance criteria
 
-- [ ] `python3 -m unittest discover -s scripts -p 'test_*.py'` passes on the host with `CLANG_FORMAT=~/.platformio/penv/bin/clang-format`, and none of the format tests is skipped.
-- [ ] After the baseline, `scripts/check-format.sh 4b825dc642cb6eb9a060e54bf8d69288fbee4904 HEAD` (the empty tree, so every file is checked) passes.
-- [ ] The whitespace-stripped comparison shows only the two known files, with diffs exactly as described in Context.
-- [ ] `./idf.sh fullclean && ./idf.sh build` passes after the baseline.
-- [ ] **Hook:** with `core.hooksPath` set, a staged misformatted `main/` file is reformatted and re-staged, and a staged misformatted `main/ui/` file is left alone. Revert both test edits.
+- [x] `python3 -m unittest discover -s scripts -p 'test_*.py'` passes on the host with `CLANG_FORMAT=~/.platformio/penv/bin/clang-format`, and none of the format tests is skipped.
+- [x] After the baseline, `scripts/check-format.sh 4b825dc642cb6eb9a060e54bf8d69288fbee4904 HEAD` (the empty tree, so every file is checked) passes.
+- [x] The whitespace-stripped comparison shows only the two known files, with diffs exactly as described in Context.
+- [x] `./idf.sh fullclean && ./idf.sh build` passes after the baseline.
+- [x] **Hook:** with `core.hooksPath` set, a staged misformatted `main/` file is reformatted and re-staged, and a staged misformatted `main/ui/` file is left alone. Revert both test edits.
 - [ ] **GitHub (Jeff pushes and opens the PR):**
   - `build`, `format` and `script-tests` are green.
   - A throwaway commit with a misformatted line in a `main/` file and a compile error turns `format` and `build` red. Drop it before merge.
-- [ ] `CLAUDE.md` updated.
+- [x] `CLAUDE.md` updated.
 
 ## Out of scope
 
@@ -80,6 +80,39 @@
 
 ## Implementation checklist
 
-<!-- Added when work STARTS. -->
+- [x] Task file: this checklist
+- [x] `.clang-format` and `.githooks/pre-commit`
+- [x] Tests first: `scripts/test_check_format.py`, seen failing
+- [x] `scripts/check-format.sh` until the tests pass
+- [x] Baseline commit (formatting only) and the whitespace comparison
+- [x] `.git-blame-ignore-revs`
+- [x] `.github/workflows/pr-validation.yml`
+- [x] Acceptance: full check from the empty tree, clean build, hook behavior
+- [x] Docs: `CLAUDE.md`
+- [ ] GitHub (Jeff): the three jobs green; a throwaway bad commit turns `format` and `build` red
 
-- [ ]
+## Results (2026-12-05)
+
+All acceptance criteria except GitHub's pass, scripted and run from scratch on the final commit:
+
+- 27 unittests pass, none skipped.
+- `check-format.sh` from the empty tree passes on all 16 files.
+- `./idf.sh fullclean && ./idf.sh build` passes.
+- The hook (tested in a throwaway clone): formats and re-stages a `main/` file, leaves `main/ui/` alone, and leaves a partly staged file untouched.
+- actionlint (with shellcheck) passes on the workflow.
+
+Findings:
+- **Baseline:** 11 files reformatted (+712 / −687), not the 14 in Context. Context was measured without `SortIncludes: Never`, so 3 files differed only in include order.
+  - The whitespace-stripped comparison flags exactly the two expected files.
+  - `astros_http_client.cpp`: one block comment and one `//` comment re-wrapped.
+  - `lvgl_macros.h`: `CONFIG_LV_ASSERT_HANDLER`'s `while(1);` on `\` continuation lines.
+  - The empty constructor and destructor bodies that collapsed to `{}` are whitespace-only.
+- **T-001 bug, fixed here as a quick fix** (`fix(T-001)` commit): the image's git 2.34.1 honors `safe.directory` only from system or global config, so `idf.sh`'s `GIT_CONFIG_COUNT` override was ignored. Under CI's rootful docker every build would have been `-dev.0`.
+  - Rootless podman hid it.
+  - It was reproduced with `podman --userns=keep-id --user 0`, and `idf.sh` now writes a throwaway `GIT_CONFIG_GLOBAL` inside the container.
+- **The hook's departures from ESP's:**
+  - It skips and names partly staged files instead of re-staging the whole file.
+  - It honors `$CLANG_FORMAT`.
+- **`check-format.sh` reads files at `<head-ref>`,** so a local run checks what would be pushed, whatever the working tree holds.
+- **The `format` job passes `merge-base(base, head)`,** because `base.sha` is the base branch's tip.
+- **AstrOs.ESP's `.git-blame-ignore-revs` uses an abbreviated SHA** (`e46b482`), which git rejects (`fatal: invalid object name`). It's out of scope here and reported to Jeff. This repo's file uses the full SHA.

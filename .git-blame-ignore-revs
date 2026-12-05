@@ -1,0 +1,5 @@
+# Commits that only reformat code. Full SHAs only: git and GitHub ignore abbreviated ones.
+# GitHub applies this file automatically. Locally: git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# style: apply .clang-format baseline (T-003)
+bdb422a29a669f6057bb873a80d44aeda9d1c47d

@@ -62,7 +62,18 @@ Configuration:
 - The CMake project name is `main`, so the outputs are `build/main.bin` and `build/main.elf`.
 - Components come from `main/idf_component.yml` (LVGL 8.x, GT911 touch) into `managed_components/` (gitignored).
 
-There is no linter yet (clang-format arrives with T-003); rely on compiler warnings.
+**Formatting and PR checks (T-003):**
+
+- `.clang-format` (clang-format **18.1.8**) covers everything except `main/ui/`, `.squareline/` (SquareLine output) and `components/` (vendor drivers).
+- **The hook:** activate it once per clone with `git config core.hooksPath .githooks`. It formats staged C/C++ files and re-stages them. A file that is only partly staged is left alone and named, so unstaged hunks never slip into the commit.
+- **Checking by hand:** `scripts/check-format.sh origin/develop HEAD` checks what you changed. clang-format is `$CLANG_FORMAT`, else on `PATH`, else `~/.platformio/penv/bin/clang-format`; `pip install 'clang-format==18.1.8'` gets it.
+- **`.github/workflows/pr-validation.yml`** runs on PRs to `develop`, `main` and `release/rel_*`, with three jobs:
+  - `build`: `./idf.sh build` with docker.
+  - `format`: `check-format.sh` from the PR's merge base.
+  - `script-tests`: the `scripts/` unittests on Python 3.10.
+- **`git blame`:** the one-time formatting baseline is listed in `.git-blame-ignore-revs`. GitHub skips it automatically; locally, run `git config blame.ignoreRevsFile .git-blame-ignore-revs`.
+
+There is no linter beyond clang-format; rely on compiler warnings.
 
 ## Architecture
 
@@ -116,14 +127,14 @@ The UI is designed in SquareLine Studio: open `.squareline/AstrOsScreen.spj` and
 
 ## Conventions worth knowing
 
-- **Style:** 4-space indent, Allman braces, 120 columns, `char *p` pointer alignment (formalized as `.clang-format` in T-003). `main.cpp` still uses 2-space indent until T-003's formatting baseline.
+- **Style:** 4-space indent, Allman braces, 120 columns, `char *p` pointer alignment, include order untouched (`SortIncludes: Never`). `.clang-format` is the authority; the hook and CI enforce it (§ Build / flash).
 - **C++ exceptions and RTTI are disabled** (`sdkconfig`). No `try`/`catch`; prefer `strtol` + `errno` over `std::stoi`.
 - **Blocking on `portMAX_DELAY`** is used throughout `main.cpp` (15 sites). For new code, prefer `pdMS_TO_TICKS(...)` timeouts with a log-on-failure path.
 - **Logging:** `ESP_LOGI/W/E(TAG, ...)` with a per-file `TAG`; `main.cpp` uses `"AstrOs Screen"`. Default and maximum log level are INFO, so `ESP_LOGD` is compiled out. Never log secrets. The WiFi password is logged only as a length, but the API key is printed in full by three INFO lines in `astros_http_client.cpp` today (`PLAN.md` Backlog).
 
 ## Things that are *not* in the repo (yet)
 
-- No CI or formatter yet; these arrive with `PLAN.md` § Release pipeline (T-003–T-004). The only tests are the build scripts' unittests: `python3 -m unittest discover -s scripts -p 'test_*.py'` (host Python; no container needed).
+- No release CI yet; RC and release publishing arrive with `PLAN.md` § Release pipeline (T-004). The only tests are the build scripts' unittests, which PR validation also runs: `python3 -m unittest discover -s scripts -p 'test_*.py'` (host Python; no container needed).
 - No Cursor / Copilot rules. No submodules.
 
 ## Workflow (MANDATORY)

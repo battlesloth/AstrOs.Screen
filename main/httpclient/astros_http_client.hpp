@@ -13,16 +13,17 @@ private:
     std::string host;
     bool useHost;
     std::string getDestination();
+
 public:
     AstrOsHttpClient();
     ~AstrOsHttpClient();
-    void Init(QueueHandle_t queue, char * apiKey);
+    void Init(QueueHandle_t queue, char *apiKey);
 
     static QueueHandle_t queue;
 
-    void SetApiKey(const char * apiKey);
-    void SetGateway(const char * host);
-    void SetHost(const char * host);
+    void SetApiKey(const char *apiKey);
+    void SetGateway(const char *host);
+    void SetHost(const char *host);
     void SetUseHost(bool useHost);
 
     void SendSyncRequest();
@@ -31,6 +32,5 @@ public:
 };
 
 extern AstrOsHttpClient httpClient;
-
 
 #endif

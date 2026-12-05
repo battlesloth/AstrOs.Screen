@@ -1,7 +1,8 @@
 #ifndef __ASTROS_MESSAGING_HPP
 #define __ASTROS_MESSAGING_HPP
 
-enum class AstrOsUiMessageType {
+enum class AstrOsUiMessageType
+{
     UNKNOWN,
     CLEAR_LOADING_SCREEN,
     SSID_DETECTED,
@@ -15,12 +16,14 @@ enum class AstrOsUiMessageType {
     SCRIPTS_RECEIVED
 };
 
-typedef struct {
+typedef struct
+{
     AstrOsUiMessageType type;
-    char * message;
+    char *message;
 } astros_ui_message_t;
 
-enum class AstrOsWifiMessageType {
+enum class AstrOsWifiMessageType
+{
     UNKNOWN,
     SCAN_START,
     SCAN_COMPLETED,
@@ -31,9 +34,10 @@ enum class AstrOsWifiMessageType {
     PANIC_STOP
 };
 
-typedef struct {
+typedef struct
+{
     AstrOsWifiMessageType type;
-    char * message;
+    char *message;
 } astros_wifi_message_t;
 
-#endif  //__ASTROS_MESSAGING_HPP
+#endif //__ASTROS_MESSAGING_HPP
