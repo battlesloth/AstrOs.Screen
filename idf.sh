@@ -70,10 +70,6 @@ if [ -n "$common" ]; then
     esac
 fi
 
-# The bind mount's owner can differ from the container user (rootful docker in CI);
-# without this, git refuses the repo and the version falls back.
-run+=(-e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e "GIT_CONFIG_VALUE_0=*")
-
 # ESP-IDF 5.2.2's component manager writes the managed-component list from a Python set, so
 # without a fixed hash seed every configure can reorder components, rewriting sdkconfig's
 # menu order (and the link order). Seed 0 reproduces the committed sdkconfig.
@@ -92,10 +88,17 @@ if [ "$needs_port" -eq 1 ]; then
     fi
 fi
 
-# The image's own entrypoint sources export.sh, which prints its environment banner on
-# stdout. Source it here with that output on stderr, so stdout carries only the command's
-# output and $(./idf.sh exec …) works in scripts.
-run+=(-e IDF_EXPORT_QUIET=1 --entrypoint bash "$IDF_IMAGE" -c '. "$IDF_PATH/export.sh" >&2 && exec "$@"' idf.sh)
+# The container's entry, in place of the image's own:
+# - The bind mount's owner can differ from the container user (rootful docker in CI), and git
+#   then refuses the repo, so the version falls back to -dev.0. The image's git (2.34) honors
+#   safe.directory only from system or global config, not -c or GIT_CONFIG_COUNT, so mark the
+#   repo safe in a throwaway global config.
+# - The image's entrypoint sources export.sh, which prints its banner on stdout. Source it with
+#   that output on stderr, so stdout carries only the command's output and $(./idf.sh exec …)
+#   works in scripts.
+entry='printf "[safe]\n\tdirectory = *\n" > /tmp/idf-sh.gitconfig && export GIT_CONFIG_GLOBAL=/tmp/idf-sh.gitconfig'
+entry+=' && . "$IDF_PATH/export.sh" >&2 && exec "$@"'
+run+=(-e IDF_EXPORT_QUIET=1 --entrypoint bash "$IDF_IMAGE" -c "$entry" idf.sh)
 if [ "$1" = "exec" ]; then
     shift
     [ $# -gt 0 ] || usage
