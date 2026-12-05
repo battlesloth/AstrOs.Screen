@@ -4,13 +4,13 @@ Workflow rules: `CLAUDE.md` (Workflow section). Rationale and templates: `.docs/
 
 ## Status
 
-Active:  Release pipeline (C): all four tasks implemented and merged into `develop` locally; each stays open until Jeff's checks
+Active:  Release pipeline (C): T-001–T-004 implemented, reviewed (fresh reviewer, 0 critical) and merged into `develop` locally. Each stays open until Jeff's checks
 Now:     Jeff's checks:
          - bench: flash + monitor, the `App version:` line, a packaged `-flash.bin` (T-001, T-002, T-004)
-         - GitHub: push `develop`, PR validation green (T-003), the first `develop` → `main` merge publishes `v1.0.0-RC.1` (T-004)
-Next:    the next project from A, B, D, E, F, in Jeff's order
+         - GitHub: push `develop`, PR validation green with `1.0.0-dev.N` (not `-dev.0`) in the build log (T-003); the first `develop` → `main` merge publishes `v1.0.0-RC.1` (T-004)
+Next:    Jeff rules on the two release guards in Backlog (contract changes). Then the next project from A, B, D, E, F, in Jeff's order
 Blocked: bootstrap for Jeff: push `develop`, then set the GitHub default branch to `develop` (design §2). Bench checks need the Screen on USB
-Last:    2026-12-05: T-004 merged locally (`next_tag.py`, `package.sh`, RC and release workflows); T-003 merged locally (clang-format baseline, hook, PR validation; fixed `idf.sh`'s git ownership override for CI); T-002 merged locally (`VERSION` + `scripts/version_gen.py` → `PROJECT_VER`, e.g. `1.0.0-dev.30`; bench pending); T-001 merged locally (`./idf.sh` builds ESP-IDF 5.2.2 under podman; a component-manager hash-seed bug that reordered `sdkconfig` is fixed; bench pending); agentic workflow adopted; release pipeline designed (approved by Jeff) and T-001–T-004 authored
+Last:    2026-12-05: release pipeline (C) built end to end and merged locally; final-review fixes merged
 
 ## Release pipeline (C)
 
@@ -85,6 +85,12 @@ Jeff's list (2026-12-05), not necessarily in this order. Each gets a seam-discov
 
 ## Log
 
+- 2026-12-05: Release pipeline (C) implemented and merged into `develop` locally. All four tasks stay open on Jeff's bench and GitHub checks
+  - T-001: `./idf.sh` (ESP-IDF 5.2.2 under podman or docker). Fixed the component manager's random order rewriting `sdkconfig` (`PYTHONHASHSEED=0`) and the image banner polluting `exec`'s stdout
+  - T-002: `VERSION` + `scripts/version_gen.py` → `PROJECT_VER`. `--deps` contract amended for packed refs
+  - T-003: clang-format baseline (11 files, formatting-only), pre-commit hook, `check-format.sh`, PR validation. Fixed `idf.sh`'s git ownership override, which CI's rootful docker would have hit (`-dev.0` builds)
+  - T-004: `next_tag.py`, `package.sh`, RC and release workflows. Review focus 1 rehearsed end to end locally
+  - Final review: `package.sh` now checks the version inside the app binary; failed-build runbook corrected; contract-level guards and minors to Backlog
 - 2026-12-05: Agentic workflow adopted, ported from AstrOs.ESP
   - `CLAUDE.md`, `.docs/agentic-workflow.md`, task template, `.docs/qa/README.md`, `PLAN.md`
   - Release pipeline (C) designed with Jeff (local builds via podman + `./idf.sh`; approved) and decomposed into T-001–T-004
