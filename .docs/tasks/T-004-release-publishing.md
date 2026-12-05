@@ -90,6 +90,12 @@
 
 ## Implementation checklist
 
-<!-- Added when work STARTS. -->
-
-- [ ]
+- [ ] Task file: this checklist
+- [ ] Tests first: `scripts/test_next_tag.py`, seen failing
+- [ ] `scripts/next_tag.py` until the tests pass
+- [ ] `scripts/package.sh` and `artifacts/` in `.gitignore`
+- [ ] `rc-build.yml` and `release-build.yml`
+- [ ] Acceptance: `next_tag.py rc` here, local packaging, `image_info` version, mismatch check
+- [ ] Docs: `CLAUDE.md` § Release workflow, `.docs/qa/release-flashing.md`
+- [ ] Bench (Jeff): the packaged `-flash.bin` boots with the matching `App version:`
+- [ ] GitHub (Jeff): `v1.0.0-RC.1` at the first `develop` → `main` merge; later, `release/rel_1.0` → `v1.0.0`
