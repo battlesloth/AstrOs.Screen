@@ -8,7 +8,6 @@
 #include <esp_err.h>
 #include "nvs_manager.h"
 
-
 class AstrOsStorageManager
 {
 private:
@@ -17,6 +16,7 @@ private:
     bool checkMountStatus();
     bool testBasicFileOperations();
     std::string setFilePath(std::string filename);
+
 public:
     AstrOsStorageManager();
     ~AstrOsStorageManager();
@@ -41,7 +41,7 @@ public:
     bool fileExists(std::string filename);
     std::string readFile(std::string filename);
     std::vector<std::string> listFiles(std::string folder);
-   
+
     bool formatSdCard();
 };
 

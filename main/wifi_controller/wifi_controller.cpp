@@ -24,8 +24,8 @@ static void event_handler(void *arg, esp_event_base_t event_base, int32_t event_
         case WIFI_EVENT_STA_START:
         {
             ESP_LOGI(TAG, "WIFI_EVENT_STA_START");
-            //esp_err_t err = esp_wifi_connect();
-            //logError(TAG, __FUNCTION__, __LINE__, err);
+            // esp_err_t err = esp_wifi_connect();
+            // logError(TAG, __FUNCTION__, __LINE__, err);
             break;
         }
         case WIFI_EVENT_STA_CONNECTED:
@@ -84,13 +84,9 @@ static void event_handler(void *arg, esp_event_base_t event_base, int32_t event_
     }
 }
 
-WifiController::WifiController(/* args */)
-{
-}
+WifiController::WifiController(/* args */) {}
 
-WifiController::~WifiController()
-{
-}
+WifiController::~WifiController() {}
 
 void WifiController::Init(QueueHandle_t queue)
 {
@@ -168,18 +164,20 @@ bool WifiController::Connect(std::string ssid, std::string password)
     {
         this->Disconnect();
     }
-    
+
     this->retryCount = 0;
     error_t err = ESP_OK;
 
     wifi_config_t wifi_config = {
-        .sta = {
-            .ssid = "",
-            .password = "",
-            .threshold = {
-                .authmode = WIFI_AUTH_WPA_PSK,
-                },
-        },
+        .sta =
+            {
+                .ssid = "",
+                .password = "",
+                .threshold =
+                    {
+                        .authmode = WIFI_AUTH_WPA_PSK,
+                    },
+            },
     };
 
     memcpy(wifi_config.sta.ssid, ssid.c_str(), ssid.length() < 32 ? ssid.length() : 32);
@@ -237,12 +235,12 @@ void WifiController::OnConnected(char *gateway)
 {
     astros_ui_message_t msg;
     msg.type = AstrOsUiMessageType::WIFI_CONNECTED;
-   
+
     auto len = strlen(gateway);
     msg.message = (char *)malloc(len + 1);
     memcpy(msg.message, gateway, len);
     msg.message[len] = '\0';
-   
+
     if (xQueueSend(this->uiUpdateQueue, &msg, pdMS_TO_TICKS(500)) != pdTRUE)
     {
         ESP_LOGE(TAG, "Failed to send message to UI update queue");

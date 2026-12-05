@@ -13,19 +13,20 @@ struct script_cmd_t
 
 class AstrosScript
 {
-    private:
-        std::vector<std::vector<script_cmd_t>> scripts;
-        int page;
-    public:
-        AstrosScript();
-        ~AstrosScript();
-        void DefaultScript();
-        void LoadScript(std::string blob);
-        void IncrementPage();
-        void DecrementPage();
-        int GetPageCount();
-        std::string GetScriptName(int button);
-        std::string GetScriptCommand(int button);
+private:
+    std::vector<std::vector<script_cmd_t>> scripts;
+    int page;
+
+public:
+    AstrosScript();
+    ~AstrosScript();
+    void DefaultScript();
+    void LoadScript(std::string blob);
+    void IncrementPage();
+    void DecrementPage();
+    int GetPageCount();
+    std::string GetScriptName(int button);
+    std::string GetScriptCommand(int button);
 };
 
 extern AstrosScript script;
