@@ -17,9 +17,9 @@ AstrOs.Screen is ESP-IDF firmware for a portable touch-screen remote for AstrOs,
 
 ### Release workflow
 
-**Status:** being built as `PLAN.md` § Release pipeline (T-001–T-004), from the approved design `.docs/specs/20261205-1114-workflow-and-release-pipeline-design.md`. Versioning (below) is live since T-002; tagging and publishing (the numbered model) arrive with T-004. Each task updates this section as its piece lands.
+Design: `.docs/specs/20261205-1114-workflow-and-release-pipeline-design.md` (`PLAN.md` § Release pipeline, T-001–T-004). Same model as AstrOs.ESP's.
 
-**Versioning (T-002):** `VERSION` (repo root, e.g. `1.0.0`) holds the version being worked toward. At configure time `scripts/version_gen.py` turns it into the firmware version:
+**Versioning:** `VERSION` (repo root, e.g. `1.0.0`) holds the version being worked toward. At configure time `scripts/version_gen.py` turns it into the firmware version:
 
 - **HEAD carries version tags** (`vX.Y.Z` or `vX.Y.Z-RC.N`): the highest release tag, else the highest RC, without the `v`. A commit tagged both `v1.0.0-RC.3` and `v1.0.0` builds as `1.0.0`.
 - **Otherwise:** `<VERSION>-dev.<N>`, with N = `git rev-list --count HEAD` (all commits, not since the last tag, so `develop`'s number keeps climbing even though RC tags sit on `main`).
@@ -27,13 +27,27 @@ AstrOs.Screen is ESP-IDF firmware for a portable touch-screen remote for AstrOs,
 
 The version shows in the boot log (`App version:      1.0.0-dev.N`), in `esp_app_desc_t.version` (what OTA will compare), and in `build/project_description.json` (`project_version`).
 
-The target model (same as AstrOs.ESP's):
+**Tagging and publishing:**
 
-1. **RC builds:** every push to `main` triggers `.github/workflows/rc-build.yml`, which auto-tags `v<VERSION>-RC.<N+1>` and publishes a GitHub Pre-release.
-2. **Cutting a release:** create a `release/rel_X.Y` branch from `main` and push. `.github/workflows/release-build.yml` auto-tags `vX.Y.0` and publishes a full GitHub Release.
+1. **RC builds:** every push to `main` triggers `.github/workflows/rc-build.yml`, which auto-tags `v<VERSION>-RC.<N+1>` and publishes a GitHub Pre-release. A manual run (`workflow_dispatch`) works from `main` only.
+2. **Cutting a release:** create a `release/rel_X.Y` branch from `main` and push. `.github/workflows/release-build.yml` auto-tags `vX.Y.0` and publishes a full GitHub Release. Cut at an RC-tagged commit, the binary still says `X.Y.0` (the release tag wins).
 3. **Patch releases:** push a bug-fix commit to `release/rel_X.Y`. The workflow auto-tags `vX.Y.<N+1>`.
 4. **After cutting a release branch:** open a PR on `develop` that bumps the `VERSION` file to the next planned minor (e.g., `1.0.0` → `1.1.0`). This is a manual step, not automated.
-5. **Release artifacts (pinned names; OTA will build download URLs from them):** `astros-screen-<version>-<variant>-flash.bin` (merged, flash at `0x0`), `astros-screen-<version>-<variant>-app.bin` (app only), `astros-screen-<version>-<variant>.elf` (symbols). `<variant>` is `wz8048c050`. Download URL: `https://github.com/battlesloth/AstrOs.Screen/releases/download/v<version>/<artifact>`.
+5. **Release artifacts (pinned names; OTA will build download URLs from them), written by `scripts/package.sh`:** `astros-screen-<version>-<variant>-flash.bin` (merged, flash at `0x0`; it fills NVS with `0xFF`, so it **resets the Screen's settings**), `astros-screen-<version>-<variant>-app.bin` (app only, flash at `0x10000`; settings survive), `astros-screen-<version>-<variant>.elf` (symbols). `<variant>` is `wz8048c050`. Download URL: `https://github.com/battlesloth/AstrOs.Screen/releases/download/v<version>/<artifact>`.
+
+**How the two workflows run.** Each has three jobs:
+
+- **compute-tag:** `scripts/next_tag.py rc` or `release <branch>` picks the tag. A malformed `VERSION` or branch exits 2, never producing a garbage tag. The job then pushes an annotated tag as `github-actions[bot]`, using `GITHUB_TOKEN`; there are no commits back and no PAT.
+- **build:** `./idf.sh build` with docker, then `./idf.sh exec scripts/package.sh <version> wz8048c050`. `package.sh` refuses unless the binary embeds that exact version. It merges the image with `esptool.py merge_bin @flash_args`, so offsets follow the partition table.
+- **release:** `gh release create` with the three files. RCs are marked pre-release.
+
+Both workflows queue rather than cancel (`cancel-in-progress: false`), so two runs never compute the same number. GitHub keeps only one *pending* run per group, though: if three merges land while one runs, the middle one gets no RC.
+
+**When a build fails after compute-tag:** the tag is already pushed, so it stays with no release, and a re-run takes the next number. Delete the orphan tag by hand if you want it gone (`git push origin :refs/tags/<tag>`, then `git tag -d <tag>`). The next RC then reuses the number.
+
+**Packaging locally** (e.g. to bench a build): `./idf.sh build && ./idf.sh exec scripts/package.sh "$(python3 scripts/version_gen.py)" wz8048c050` writes `artifacts/` (gitignored). Flashing a `-flash.bin`: `.docs/qa/release-flashing.md`.
+
+**Merge method:** integrate `develop` → `main` with a merge commit, never squash or rebase. RC tags land on `main`'s merge commits, and `.git-blame-ignore-revs` names a commit SHA that has to survive.
 
 ## Build / flash
 
