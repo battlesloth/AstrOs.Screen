@@ -32,7 +32,8 @@
    - If `git -C <root> rev-parse --path-format=absolute --git-common-dir` lies outside the root (a worktree), also mount that directory at its own path.
    - Always `--rm` and `-i`. Add `-t` only when stdin and stdout are both terminals.
    - Make every repo a git safe directory inside the container through the environment: `GIT_CONFIG_COUNT=1`, `GIT_CONFIG_KEY_0=safe.directory`, `GIT_CONFIG_VALUE_0=*`.
-   - **Serial:** when any argument matches `*flash*` or `monitor`, choose the port: the `-p` / `--port` value, else `$ESPPORT`, else `/dev/ttyUSB0`.
+   - **Serial:** when a whole argument ends in `flash` (`flash`, `app-flash`, `erase-flash`, `write_flash`, `erase_flash`, `read_flash`) or equals `monitor`, or when `-p` / `--port` is given, choose the port: the `-p` / `--port` value, else `$ESPPORT`, else `/dev/ttyUSB0`.
+     - *Amended 2026-12-05 (pre-flight ruling):* the authored rule, "any argument matching `*flash*`", would also fire on T-004's `…-flash.bin` file names and demand a serial port in CI. File names and options such as `--flash_size` don't trigger it now.
      - If it isn't a character device, print `idf.sh: serial port <port> not found; plug in the Screen or set ESPPORT (e.g. ESPPORT=/dev/ttyACM0)` to stderr and exit 2, before starting any container.
      - Otherwise add `--device <port>` and `-e ESPPORT=<port>`, and with podman also `--group-add keep-groups`.
    - With no arguments, print usage and exit 2.
@@ -76,6 +77,10 @@
 
 ## Implementation checklist
 
-<!-- Added when work STARTS. -->
-
-- [ ]
+- [ ] Task file: this checklist, and the serial rule amended to the pre-flight ruling
+- [ ] `idf.sh`: usage, repo root from the script's location, same-path mounts (plus the git common dir for worktrees), TTY detection, the `safe.directory` env, the serial rule
+- [ ] `.gitignore`: drop `*.lock`, add `.worktrees/`
+- [ ] First build: commit `dependencies.lock`; `sdkconfig` and `sdkconfig.old` unchanged
+- [ ] Acceptance checks: subdirectory, unplugged port, worktree, git inside the container
+- [ ] `CLAUDE.md`, README, `.docs/qa/local-build.md`
+- [ ] Bench (Jeff): flash + monitor, ESP-IDF v5.2.2 in the boot log, main screen, WiFi, sync
