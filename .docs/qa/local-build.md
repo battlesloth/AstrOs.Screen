@@ -7,7 +7,7 @@ Covers building, flashing and monitoring the Screen through `./idf.sh` (T-001), 
 - Linux host with podman (rootless), user in `dialout` (`id -nG` lists it).
 - Network access for the first build (image pull, about 4.6 GB unpacked; components into `managed_components/`).
 - The repo checked out with a clean tree (`git status --porcelain` prints nothing).
-- For cases 3–4: the Screen (Elecrow WZ8048C050) on USB. Note its port: `ls /dev/ttyUSB* /dev/ttyACM*`.
+- For cases 3–4: the Screen (Elecrow WZ8048C050) on USB. Note its port: `ls -l /dev/serial/by-id/`. The Screen is the CH340, `usb-1a86_USB_Serial-…`; with other boards attached it may not be `/dev/ttyUSB0`.
 - For case 4: AstrOs.Server reachable over WiFi, with a Remote Control config and the API key at hand.
 
 ## Test cases
@@ -29,12 +29,13 @@ Covers building, flashing and monitoring the Screen through `./idf.sh` (T-001), 
 **Expected:** prints nothing after every run. (Before `PYTHONHASHSEED=0` was added, the ESP LCD TOUCH and LVGL menus swapped places on about half the runs.)
 
 ### 3. Flash and monitor
-1. Put the Screen in bootloader mode if it doesn't enter it automatically.
+1. Put the Screen in download mode: hold BOOT, tap RESET, release BOOT. It can't be reset over USB.
 2. `./idf.sh -p <port> flash monitor`
+3. When the monitor attaches, tap RESET to boot the new firmware.
 
 **Expected:**
-- `esptool` writes the bootloader, partition table and app, then the monitor attaches.
-- The boot log shows `ESP-IDF v5.2.2`.
+- `esptool` writes the bootloader, partition table and app, then the monitor attaches. Its last line, "Hard resetting via RTS pin", does nothing on this board.
+- The boot log shows `ESP-IDF v5.2.2`, with no `ESP_ERROR_CHECK failed` and no reboot loop. (GT911 1.2.2 built cleanly and boot-looped here; see T-001's Bench.)
 - The Screen shows the loading screen, then the main screen with nine buttons.
 - Ctrl-] exits the monitor, and the container exits (`podman ps` lists nothing).
 
@@ -47,6 +48,7 @@ Covers building, flashing and monitoring the Screen through `./idf.sh` (T-001), 
 - The WiFi indicator turns green.
 - Sync replaces the button names with the Server's Remote Control config.
 - The button runs its script on the droid, and Panic Stop stops it.
+- Known failure (2026-12-05): Panic Stop gets a 404 from AstrOs.Server v0.2.0 and later (`PLAN.md` Backlog).
 
 ### 5. Build from a subdirectory
 1. `cd main && ../idf.sh build`
