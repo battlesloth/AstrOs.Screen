@@ -72,9 +72,9 @@ Covers the RC and release workflows (`rc-build.yml`, `release-build.yml`), `scri
 **Expected:** compute-tag fails with `RC builds run from main only`, and no tag is created.
 
 ### 9. A build that fails after tagging
-1. (Only if it happens.) compute-tag pushed `v…-RC.N`, then build failed.
+1. (Only if it happens.) compute-tag pushed `v…-RC.N`, then build failed. Use **Re-run failed jobs**.
 
-**Expected:** the tag exists without a release. A re-run takes `RC.N+1`. To reuse `N`, delete the orphan first: `git push origin :refs/tags/v…-RC.N` and `git tag -d v…-RC.N`.
+**Expected:** compute-tag is not re-run; build and release run again and publish `RC.N`. ("Re-run all jobs" would instead tag `RC.N+1` and leave `RC.N` orphaned. Don't delete `RC.N` before "Re-run failed jobs": `package.sh` would then refuse a `-dev.N` build.)
 
 ### 10. Screen unplugged
 1. `ESPPORT=/dev/ttyNOPE ./idf.sh exec esptool.py --chip esp32s3 write_flash 0x0 artifacts/<file>`

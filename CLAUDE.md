@@ -43,7 +43,10 @@ The version shows in the boot log (`App version:      1.0.0-dev.N`), in `esp_app
 
 Both workflows queue rather than cancel (`cancel-in-progress: false`), so two runs never compute the same number. GitHub keeps only one *pending* run per group, though: if three merges land while one runs, the middle one gets no RC.
 
-**When a build fails after compute-tag:** the tag is already pushed, so it stays with no release, and a re-run takes the next number. Delete the orphan tag by hand if you want it gone (`git push origin :refs/tags/<tag>`, then `git tag -d <tag>`). The next RC then reuses the number.
+**When a build fails after compute-tag:** the tag is already pushed.
+- **Re-run failed jobs** (use this for a transient failure): GitHub keeps compute-tag's result, so build and release run again for the same tag.
+- **Re-run all jobs**, or a new push, computes a fresh tag on the same commit. The first tag stays orphaned with no release; delete it by hand if you want (`git push origin :refs/tags/<tag>`, then `git tag -d <tag>`).
+- **Never delete the tag and then use Re-run failed jobs:** the build would find no tag on HEAD, build `-dev.N`, and `package.sh` would refuse.
 
 **Packaging locally** (e.g. to bench a build): `./idf.sh build && ./idf.sh exec scripts/package.sh "$(python3 scripts/version_gen.py)" wz8048c050` writes `artifacts/` (gitignored). Flashing a `-flash.bin`: `.docs/qa/release-flashing.md`.
 
@@ -148,7 +151,7 @@ The UI is designed in SquareLine Studio: open `.squareline/AstrOsScreen.spj` and
 
 ## Things that are *not* in the repo (yet)
 
-- No release CI yet; RC and release publishing arrive with `PLAN.md` § Release pipeline (T-004). The only tests are the build scripts' unittests, which PR validation also runs: `python3 -m unittest discover -s scripts -p 'test_*.py'` (host Python; no container needed).
+- The only tests are the build scripts' unittests, which PR validation also runs: `python3 -m unittest discover -s scripts -p 'test_*.py'` (host Python; no container needed).
 - No Cursor / Copilot rules. No submodules.
 
 ## Workflow (MANDATORY)

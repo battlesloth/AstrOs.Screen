@@ -46,6 +46,7 @@ Jeff's list (2026-12-05), not necessarily in this order. Each gets a seam-discov
   - Consumes C's pinned artifact names (`-app.bin` is the OTA payload).
   - Needs a new partition table: two OTA slots plus `otadata` in 4 MB leaves at most about 1.9 MB per slot, against today's 2 MB factory slot. The app was 1.69 MB on 2026-12-05 (T-001), so it fits with little headroom. Check whether the board has more flash than `sdkconfig` assumes.
   - Screens flashed before D can only move to the new table over USB.
+  - GitHub may mark a patch on an older release line as "Latest" (`gh release create`'s default). Don't rely on `/releases/latest` without checking the version.
 - **E: Tech-debt and bug hunt** across the firmware.
 - **F: Future features.**
 
@@ -64,6 +65,19 @@ Jeff's list (2026-12-05), not necessarily in this order. Each gets a seam-discov
 - **A WZ8048C070 (7") build:** `main.cpp` hardcodes the C050 driver. A second variant would be `wz8048c070` in the artifact names.
 - **Show the firmware version on the settings screen** (needs a UI change; today it's only in the boot log).
 - **`sdkconfig.old` is tracked** (as in AstrOs.ESP); it probably shouldn't be.
+- **Release-pipeline guards that change a pinned contract (Jeff to decide; final review 2026-12-05):**
+  - `next_tag.py rc` refuses when `v<VERSION>` is already released, i.e. `VERSION` wasn't bumped after a cut.
+  - `next_tag.py release` checks that the branch's X.Y equals `VERSION`'s.
+  - `version_gen.py` validates `VERSION` (`X.Y.Z`, read as `utf-8-sig`), so a bad bump fails in PR validation, not at the next RC.
+- **Release-pipeline hardening (final review minors, 2026-12-05):**
+  - Per-job `permissions` in the RC and release workflows (write only for compute-tag and release), plus `persist-credentials: false` on build.
+  - `gh release create --verify-tag`.
+  - PR validation fails on a `-dev.0` version and on a modified `sdkconfig` or `dependencies.lock` after the build.
+  - The hook reads `git diff -z`; the hook and `check-format.sh` warn when clang-format isn't 18.x.
+  - `idf.sh`'s port detection: skip `exec` arguments (`./idf.sh exec grep -rn flash main/` asks for the board), handle `-p/dev/…`, and stop saying "set ESPPORT" after an explicit `-p`.
+  - The README offers docker locally; rootful docker leaves root-owned `build/` and `managed_components/`. Add a caveat or drop it.
+  - Pin `IDF_IMAGE` by digest, so a re-pushed `v5.2.2` tag can't make a cached local image differ from CI's fresh pull.
+  - T-001's task file still describes `GIT_CONFIG_COUNT` and the image entrypoint. Add an amendment note pointing at `7af11b6` and the entrypoint override.
 
 ## Completed projects
 
