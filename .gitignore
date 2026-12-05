@@ -7,3 +7,6 @@ managed_components/
 
 # Git worktrees (isolated feature branches)
 .worktrees/
+
+# Python bytecode (scripts/ tests)
+__pycache__/
