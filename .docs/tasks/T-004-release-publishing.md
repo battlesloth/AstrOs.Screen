@@ -64,17 +64,17 @@
 
 ## Acceptance criteria
 
-- [ ] `python3 -m unittest discover -s scripts -p 'test_*.py'` passes on the host.
-- [ ] In this repo, `python3 scripts/next_tag.py rc` prints `v1.0.0-RC.1`.
-- [ ] **Local packaging:** after `./idf.sh build`, `./idf.sh exec scripts/package.sh "$(python3 scripts/version_gen.py)" wz8048c050` writes the three named files.
-- [ ] `./idf.sh exec esptool.py --chip esp32s3 image_info --version 2 artifacts/<…>-app.bin` reports the same version.
-- [ ] `./idf.sh exec scripts/package.sh 9.9.9 wz8048c050` exits non-zero, names both versions, and writes nothing (review focus 1).
+- [x] `python3 -m unittest discover -s scripts -p 'test_*.py'` passes on the host.
+- [x] In this repo, `python3 scripts/next_tag.py rc` prints `v1.0.0-RC.1`.
+- [x] **Local packaging:** after `./idf.sh build`, `./idf.sh exec scripts/package.sh "$(python3 scripts/version_gen.py)" wz8048c050` writes the three named files.
+- [x] `./idf.sh exec esptool.py --chip esp32s3 image_info --version 2 artifacts/<…>-app.bin` reports the same version.
+- [x] `./idf.sh exec scripts/package.sh 9.9.9 wz8048c050` exits non-zero, names both versions, and writes nothing (review focus 1).
 - [ ] **Bench (Jeff):** the locally packaged `-flash.bin`, written at `0x0` with `./idf.sh exec esptool.py … write_flash 0x0 …`, boots to the main screen with the `App version:` line matching the filename.
 - [ ] **GitHub (Jeff, at the first `develop` → `main` merge, timing his call):**
   - A `v1.0.0-RC.1` pre-release appears with the three assets.
   - Its `-flash.bin` boots the Screen with `App version: 1.0.0-RC.1`.
 - [ ] **When Jeff chooses:** cutting `release/rel_1.0` produces `v1.0.0`, whose binary says `1.0.0`, not the RC (review focus 1, end to end).
-- [ ] `CLAUDE.md` and `.docs/qa/release-flashing.md` updated.
+- [x] `CLAUDE.md` and `.docs/qa/release-flashing.md` updated.
 
 ## Out of scope
 
@@ -90,6 +90,34 @@
 
 ## Implementation checklist
 
-<!-- Added when work STARTS. -->
+- [x] Task file: this checklist
+- [x] Tests first: `scripts/test_next_tag.py`, seen failing
+- [x] `scripts/next_tag.py` until the tests pass
+- [x] `scripts/package.sh` and `artifacts/` in `.gitignore`
+- [x] `rc-build.yml` and `release-build.yml`
+- [x] Acceptance: `next_tag.py rc` here, local packaging, `image_info` version, mismatch check
+- [x] Docs: `CLAUDE.md` § Release workflow, `.docs/qa/release-flashing.md`
+- [ ] Bench (Jeff): the packaged `-flash.bin` boots with the matching `App version:`
+- [ ] GitHub (Jeff): `v1.0.0-RC.1` at the first `develop` → `main` merge; later, `release/rel_1.0` → `v1.0.0`
 
-- [ ]
+## Results (2026-12-05)
+
+All acceptance criteria except bench and GitHub pass, scripted and run from scratch on the final commit:
+
+- 43 unittests pass.
+- `next_tag.py rc` prints `v1.0.0-RC.1` here.
+- `package.sh` writes the three files for `1.0.0-dev.43`, and `image_info --version 2` on the app shows the same version.
+- The merged image holds the bootloader, partition table and app byte-for-byte at the `flash_args` offsets.
+- `package.sh 9.9.9` exits non-zero, names both versions, and leaves `artifacts/` unchanged.
+- actionlint passes on both workflows.
+- **Review focus 1, rehearsed end to end** in a throwaway clone: with `v1.0.0-RC.1` and `v1.0.0` on HEAD, the version resolves to `1.0.0`, the build packages as `1.0.0` (its app image says `1.0.0`), packaging as `1.0.0-RC.1` is refused, and the next release tag is `v1.0.1`.
+
+Findings:
+- **`-flash.bin` resets settings:** `merge_bin` fills the gap between the partition table and the app with `0xFF`, which covers NVS (`0x9000`–`0xF000`).
+  - Writing the merged image at `0x0` wipes WiFi, the API key and the server settings; `scripts.json` on the SD card is unaffected.
+  - Updates that should keep settings use `-app.bin` at `0x10000`. Documented in `CLAUDE.md` and the QA plan.
+- **ESP's release-tag shell** (`git tag -l "v${MAJOR_MINOR}.*"`) would count `v1.10.x` for `rel_1.1`. `next_tag.py` compares parsed numbers (`test_other_minor_versions_ignored`).
+- **Rulings:**
+  - A manual `RC Build` run off `main` fails instead of tagging.
+  - `package.sh` takes the app file names from `project_description.json`.
+- **As pinned, `next_rc_tag` keeps issuing RCs after `v<VERSION>` is released** (if `VERSION` wasn't bumped after the cut): `test_other_versions_and_releases_ignored`. A guard would be a contract change; noted for Jeff.

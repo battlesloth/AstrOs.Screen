@@ -4,11 +4,13 @@ Workflow rules: `CLAUDE.md` (Workflow section). Rationale and templates: `.docs/
 
 ## Status
 
-Active:  Release pipeline (C), starting with local container builds
-Now:     T-004 (RC and release publishing). T-001–T-003 are merged into `develop` locally; open for Jeff: the bench checks (T-001, T-002) and the first GitHub run of PR validation (T-003)
+Active:  Release pipeline (C): all four tasks implemented and merged into `develop` locally; each stays open until Jeff's checks
+Now:     Jeff's checks:
+         - bench: flash + monitor, the `App version:` line, a packaged `-flash.bin` (T-001, T-002, T-004)
+         - GitHub: push `develop`, PR validation green (T-003), the first `develop` → `main` merge publishes `v1.0.0-RC.1` (T-004)
 Next:    the next project from A, B, D, E, F, in Jeff's order
 Blocked: bootstrap for Jeff: push `develop`, then set the GitHub default branch to `develop` (design §2). Bench checks need the Screen on USB
-Last:    2026-12-05: T-003 merged locally (clang-format baseline, hook, PR validation; fixed `idf.sh`'s git ownership override for CI); T-002 merged locally (`VERSION` + `scripts/version_gen.py` → `PROJECT_VER`, e.g. `1.0.0-dev.30`; bench pending); T-001 merged locally (`./idf.sh` builds ESP-IDF 5.2.2 under podman; a component-manager hash-seed bug that reordered `sdkconfig` is fixed; bench pending); agentic workflow adopted; release pipeline designed (approved by Jeff) and T-001–T-004 authored
+Last:    2026-12-05: T-004 merged locally (`next_tag.py`, `package.sh`, RC and release workflows); T-003 merged locally (clang-format baseline, hook, PR validation; fixed `idf.sh`'s git ownership override for CI); T-002 merged locally (`VERSION` + `scripts/version_gen.py` → `PROJECT_VER`, e.g. `1.0.0-dev.30`; bench pending); T-001 merged locally (`./idf.sh` builds ESP-IDF 5.2.2 under podman; a component-manager hash-seed bug that reordered `sdkconfig` is fixed; bench pending); agentic workflow adopted; release pipeline designed (approved by Jeff) and T-001–T-004 authored
 
 ## Release pipeline (C)
 
@@ -32,7 +34,7 @@ Spec: `.docs/specs/20261205-1114-workflow-and-release-pipeline-design.md` (appro
 - [ ] **T-001**: Build the firmware locally in a pinned ESP-IDF container (`.docs/tasks/T-001-container-build.md`, branch `feature/T-001-container-build`): merged locally 2026-12-05; open until Jeff's bench (flash + monitor)
 - [ ] **T-002**: Version builds from `VERSION` and git (`.docs/tasks/T-002-versioning.md`, branch `feature/T-002-versioning`): merged locally 2026-12-05; open until Jeff's bench (`App version:` boot line)
 - [ ] **T-003**: Validate PRs and set the formatting baseline (`.docs/tasks/T-003-pr-validation.md`, branch `ci/T-003-pr-validation`): merged locally 2026-12-05; open until PR validation runs green on GitHub
-- [ ] **T-004**: Publish RC and release builds to GitHub Releases (`.docs/tasks/T-004-release-publishing.md`, branch `ci/T-004-release-publishing`)
+- [ ] **T-004**: Publish RC and release builds to GitHub Releases (`.docs/tasks/T-004-release-publishing.md`, branch `ci/T-004-release-publishing`): merged locally 2026-12-05; open until the bench and the first RC on GitHub
 
 ## Planned projects (not yet decomposed; rolling wave)
 

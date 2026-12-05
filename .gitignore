@@ -10,3 +10,6 @@ managed_components/
 
 # Python bytecode (scripts/ tests)
 __pycache__/
+
+# Release artifacts from scripts/package.sh
+artifacts/
