@@ -1,0 +1,75 @@
+# AstrOs Screen — Plan
+
+Workflow rules: `CLAUDE.md` (Workflow section). Rationale and templates: `.docs/agentic-workflow.md`. Task IDs here are independent of AstrOs.ESP's and AstrOs.Server's.
+
+## Status
+
+Active:  Release pipeline (C), starting with local container builds
+Now:     T-001 (build the firmware locally in a pinned ESP-IDF container): task file committed, implementation not started
+Next:    T-002 (versioning) → T-003 (PR validation + formatting baseline) → T-004 (RC and release publishing). Then the next project from A, B, D, E, F, in Jeff's order
+Blocked: bootstrap for Jeff: push `develop`, then set the GitHub default branch to `develop` (design §2). T-001's bench check needs the Screen on USB
+Last:    2026-12-05: agentic workflow adopted; release pipeline designed (approved by Jeff) and T-001–T-004 authored
+
+## Release pipeline (C)
+
+Spec: `.docs/specs/20261205-1114-workflow-and-release-pipeline-design.md` (approved by Jeff, 2026-12-05)
+
+**Constraints on every task:**
+- ESP-IDF **v5.2.2**, image `espressif/idf:v5.2.2`, with the tag pinned once (`IDF_IMAGE` in `idf.sh`). Local builds use podman, CI uses docker, and both go through the same `./idf.sh`.
+- CI writes only tags (with `GITHUB_TOKEN`), never commits. Checkouts that resolve a version use `fetch-depth: 0` and `git fetch --tags`.
+- No firmware behavior change. The only source change is T-003's formatting baseline.
+- Artifact names are pinned: `astros-screen-<version>-wz8048c050-flash.bin` / `-app.bin` / `.elf`.
+- Version strings: `1.0.0`, `1.0.0-RC.3`, `1.0.0-dev.N` (N = `git rev-list --count HEAD`). `VERSION` starts at `1.0.0`.
+- Build scripts under `scripts/` are stdlib-only Python that runs on Python ≥ 3.8 (it executes inside the container).
+
+**Review focus:** inputs that no happy-path check exercises, each pinned by a test in the task named:
+1. A release branch cut at an RC-tagged commit (two tags on HEAD): the binary must say `X.Y.0`, not the RC (T-002 resolver test; T-004 package check).
+2. `./idf.sh` run from a subdirectory such as `main/`: builds the repo, from the script's own location (T-001).
+3. `flash` / `monitor` with the Screen unplugged or on another port: a clear message naming the port and `ESPPORT`, before any container starts (T-001).
+4. CI's detached-HEAD checkout, and packed refs: the right version, with no reconfigure loop on every build (T-002).
+5. A malformed release branch (`release/rel_1.0.1`, `release/rel_x`) or a `VERSION` saved with CRLF: fail fast with a clear error, never a garbage tag (T-002, T-004).
+
+- [ ] **T-001**: Build the firmware locally in a pinned ESP-IDF container (`.docs/tasks/T-001-container-build.md`, branch `feature/T-001-container-build`)
+- [ ] **T-002**: Version builds from `VERSION` and git (`.docs/tasks/T-002-versioning.md`, branch `feature/T-002-versioning`)
+- [ ] **T-003**: Validate PRs and set the formatting baseline (`.docs/tasks/T-003-pr-validation.md`, branch `ci/T-003-pr-validation`)
+- [ ] **T-004**: Publish RC and release builds to GitHub Releases (`.docs/tasks/T-004-release-publishing.md`, branch `ci/T-004-release-publishing`)
+
+## Planned projects (not yet decomposed; rolling wave)
+
+Jeff's list (2026-12-05), not necessarily in this order. Each gets a seam-discovery session when it starts.
+
+- **A: Intermittent server connection.** The Screen sometimes can't connect to the Server. Likely first task: write down the Screen↔Server HTTP contract (Backlog).
+- **B: UI speed.** Speed up the UI, possibly abandoning SquareLine. If SquareLine goes, the `main/ui/` rules in `CLAUDE.md` and T-003's formatter exclusions change.
+- **D: OTA updates over WiFi,** from AstrOs.Server or straight from GitHub Releases.
+  - Consumes C's pinned artifact names (`-app.bin` is the OTA payload).
+  - Needs a new partition table: two OTA slots plus `otadata` in 4 MB leaves at most about 1.9 MB per slot, against today's 2 MB factory slot. Check the app size, and whether the board has more flash than `sdkconfig` assumes.
+  - Screens flashed before D can only move to the new table over USB.
+- **E: Tech-debt and bug hunt** across the firmware.
+- **F: Future features.**
+
+## Standalone tasks
+
+(none yet)
+
+## Backlog (unscheduled candidates)
+
+- **API key logged in full:** three INFO lines in `main/httpclient/astros_http_client.cpp` (38, 41, 65). Fits A or E.
+- **Write down the Screen↔Server HTTP contract as a spec:** `GET /api/remotecontrolsync`, `GET /api/remotecontrol?id=…`, the `x-token` header. A design-and-pin task, coordinated with AstrOs.Server's `PLAN.md`; likely A's first task.
+- **A host test target for pure firmware logic,** once B or E carves some out (script JSON parsing is a candidate).
+- **A VS Code dev container** on the same `espressif/idf:v5.2.2` image (design: deferred, not rejected).
+- **A browser flasher** (ESP Web Tools on GitHub Pages, as in AstrOs.ESP's CI design, Phase 4).
+- **CMake project name `main`:** it names `build/main.bin` and the app descriptor's `project_name`. D may want a real name.
+- **A WZ8048C070 (7") build:** `main.cpp` hardcodes the C050 driver. A second variant would be `wz8048c070` in the artifact names.
+- **Show the firmware version on the settings screen** (needs a UI change; today it's only in the boot log).
+- **`sdkconfig.old` is tracked** (as in AstrOs.ESP); it probably shouldn't be.
+
+## Completed projects
+
+(none yet)
+
+## Log
+
+- 2026-12-05: Agentic workflow adopted, ported from AstrOs.ESP
+  - `CLAUDE.md`, `.docs/agentic-workflow.md`, task template, `.docs/qa/README.md`, `PLAN.md`
+  - Release pipeline (C) designed with Jeff (local builds via podman + `./idf.sh`; approved) and decomposed into T-001–T-004
+  - Local `develop` branch created from `main`; Jeff pushes it

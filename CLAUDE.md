@@ -1,0 +1,158 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+AstrOs.Screen is ESP-IDF firmware for a portable touch-screen remote for AstrOs, the astromech animation and operating system. It runs on an Elecrow WZ8048C050 (5", ESP32-S3) and shows pages of nine buttons, each triggering an animation script on [AstrOs.Server](https://github.com/battlesloth/AstrOs.Server) over WiFi, plus a panic stop. The buttons come from the Server's Remote Control page via a sync. Companion repos: AstrOs.Server (the web app and API this talks to) and AstrOs.ESP (the droid-side firmware; Screen never talks to it directly).
+
+## Branching and merge workflow
+
+- **`develop` is the integration branch.** Feature work branches off `develop` and merges back via pull request. Branch names carry the task ID: `feature/T-NNN-<slug>` (`ci/...` and `fix/...` prefixes keep working for their kinds of work). One task per branch. PR title: `T-NNN: <task title>`, with verification evidence in the body.
+- **Doc-only carve-out:** changes limited to `CLAUDE.md`, `README.md`, `PLAN.md`, `.docs/`, or other prose files may be committed directly to `develop`. Anything build-affecting always rides a branch + PR.
+- **`main` is reserved for release-candidate cuts.** Direct commits to `main` are forbidden: they bypass the RC build pipeline that fires on `push: branches: [main]` and would pollute the RC stream. Always integrate through PR.
+- **`release/rel_X.Y` branches** are cut from `main` when a version is ready to ship. Bug fixes for a released line target the relevant `release/rel_*` branch; forward-port vs backport is decided case by case.
+- **When using Claude Code to commit on this repo:** always confirm `git branch --show-current` is not `main` before committing. If it is, stop and switch to `develop` (or a feature branch) first.
+- The agent never pushes and never merges. Jeff pushes (VS Code) and merges.
+
+### Release workflow
+
+**Status:** being built as `PLAN.md` § Release pipeline (T-001–T-004), from the approved design `.docs/specs/20261205-1114-workflow-and-release-pipeline-design.md`. Until T-004 lands, nothing below is automated. Each task updates this section as its piece lands.
+
+The target model (same as AstrOs.ESP's):
+
+1. **RC builds:** every push to `main` triggers `.github/workflows/rc-build.yml`, which auto-tags `v<VERSION>-RC.<N+1>` and publishes a GitHub Pre-release.
+2. **Cutting a release:** create a `release/rel_X.Y` branch from `main` and push. `.github/workflows/release-build.yml` auto-tags `vX.Y.0` and publishes a full GitHub Release.
+3. **Patch releases:** push a bug-fix commit to `release/rel_X.Y`. The workflow auto-tags `vX.Y.<N+1>`.
+4. **After cutting a release branch:** open a PR on `develop` that bumps the `VERSION` file to the next planned minor (e.g., `1.0.0` → `1.1.0`). This is a manual step, not automated.
+5. **Release artifacts (pinned names; OTA will build download URLs from them):** `astros-screen-<version>-<variant>-flash.bin` (merged, flash at `0x0`), `astros-screen-<version>-<variant>-app.bin` (app only), `astros-screen-<version>-<variant>.elf` (symbols). `<variant>` is `wz8048c050`. Download URL: `https://github.com/battlesloth/AstrOs.Screen/releases/download/v<version>/<artifact>`.
+
+## Build / flash
+
+**Today:** ESP-IDF **v5.2.2** (the version `sdkconfig` was generated with; only 5.2 has been tested), typically through the VS Code ESP-IDF extension ("ESP-IDF: Build, Flash and Monitor"). Nothing is installed on Jeff's Linux machine except podman.
+
+**T-001 replaces this** with `./idf.sh`, which runs `idf.py` inside the pinned `espressif/idf:v5.2.2` image under podman, the same way locally and in CI. Until T-001 lands there is no supported build on this machine.
+
+Configuration:
+- `sdkconfig` is committed. Change settings with `menuconfig`, not by hand, and commit the resulting `sdkconfig`.
+- Target `esp32s3`, 4 MB flash, PSRAM (octal) enabled.
+- `astros_partitions.csv`: `nvs`, `phy_init`, one 2 MB `factory` app. There are no OTA slots yet; OTA (project D) will change the table.
+- The CMake project name is `main`, so the outputs are `build/main.bin` and `build/main.elf`.
+- Components come from `main/idf_component.yml` (LVGL 8.x, GT911 touch) into `managed_components/` (gitignored).
+
+There is no linter yet (clang-format arrives with T-003); rely on compiler warnings.
+
+## Architecture
+
+### `main/main.cpp` is the wiring and the app logic
+
+`app_main`:
+1. Initializes the display (`WZ8048C050_Init()`) and the SquareLine UI (`ui_init()`).
+2. Creates `xGuiSemaphore` (the LVGL lock), `wifiQueue` and `uiQueue`.
+3. Calls `storageManager.Init()`.
+4. Loads settings from NVS (WiFi credentials, API key, router mode, server IP) into the settings screen.
+5. Loads `scripts.json` from the SD card into `script` (or `DefaultScript()`).
+6. Starts three tasks (stack, priority):
+   - `wifiTask` (8192, 9) consumes `wifiQueue`: scan, connect, disconnect, sync, script command, panic stop.
+   - `uiUpdateTask` (4096, 8) consumes `uiQueue`: WiFi status, scan results, modal messages, button names, received scripts.
+   - `lvglTask` (4096, 10) runs `lv_timer_handler()` every 10 ms under `xGuiSemaphore`.
+7. Starts the one-shot timers `uiInitTimer` (5 ms) and `clearLoadingScreenTimer` (3 s), which leave the loading screen.
+
+UI event handlers (`onScript1`…`onScript9`, `onPanicStop`, `onBack` / `onForward`, `onWifiScan`, `onWifiConnect`, `onSyncScripts`, …) are declared by SquareLine in `main/ui/ui_events.h` and implemented in `main.cpp`. They post to `wifiQueue`; results come back on `uiQueue`.
+
+### Modules (`main/`)
+
+| Dir | What it owns |
+|---|---|
+| `httpclient/` | `AstrOsHttpClient httpClient`: `SendSyncRequest`, `SendScriptCommand`, `SendPanicStop`; posts results to `uiQueue`. Target host is the configured server IP in router mode, else the WiFi gateway (the Server as access point). |
+| `wifi_controller/` | `WifiController wifiController`: scan, connect with retries, connection callbacks to `uiQueue`. |
+| `storage/` | `AstrOsStorageManager storageManager`: NVS (`nvs_manager.c`: `svc_config_t` SSID/password, API key, host, use-gateway) and the SD card at `/sdcard` over SPI (`scripts.json`). |
+| `scripts/` | `AstrosScript script`: pages of nine `{name, command}` buttons parsed from the sync JSON; page navigation. |
+| `messaging/` | Queue message types: `astros_ui_message_t`, `astros_wifi_message_t`. |
+| `utility/` | `logError`, string helpers. |
+| `ui/` | **Generated by SquareLine Studio.** Don't hand-edit (see below). |
+
+`components/WZ8048C050` is the 5" display + GT911 touch driver in use. `components/WZ8048C070` (7") exists but isn't built, because `main.cpp` includes the C050 driver directly. The root `CMakeLists.txt` force-includes `main/lvgl_macros.h` into every file (LVGL custom macros for ESP-IDF).
+
+### Rules that keep it working
+
+- **The LVGL lock:** every LVGL call outside `lvglTask` must hold `xGuiSemaphore`. LVGL is not thread-safe; an unlocked call from `uiUpdateTask` or a timer corrupts state intermittently.
+- **Queue message ownership:** both queue message types carry a `malloc`'d `char *message`. The producer `malloc`s and sends (and frees if the send fails); the consumer `free()`s after handling. Keep that handoff explicit in any new producer or consumer.
+- **Stack sizes** live in the `xTaskCreate` calls in `app_main`. `wifiTask` and `uiUpdateTask` log their stack high-water mark; if it gets low, bump the stack rather than chasing the symptom.
+
+### The AstrOs.Server contract
+
+- **Sync:** `GET /api/remotecontrolsync` returns `{ "pages": [ [ {name, command} ×9 ], … ] }`. The Screen stores the body as `scripts.json` on the SD card.
+- **Trigger:** `GET /api/remotecontrol?id=<command>` runs a script; `id=panic` is panic stop.
+- **Auth:** every request sends the API key from the Server's Utility page in an `x-token` header.
+
+This is a cross-repo contract (Server side: `astros_api/src/controllers/remote_config_controller.ts`). It isn't written down as a spec yet (`PLAN.md` Backlog); until it is, treat these shapes as pinned. Any change is designed with AstrOs.Server's plan, not inside an implementation task.
+
+### SquareLine Studio (as it works today)
+
+The UI is designed in SquareLine Studio: open `.squareline/AstrOsScreen.spj` and export to `main/ui/`. Export overwrites `main/ui/`, so change screens in SquareLine and re-export rather than editing the generated C; event handler bodies live in `main.cpp`. Project B (UI speed) may replace SquareLine. If it does, this section and the formatter exclusions change with it.
+
+## Conventions worth knowing
+
+- **Style:** 4-space indent, Allman braces, 120 columns, `char *p` pointer alignment (formalized as `.clang-format` in T-003). `main.cpp` still uses 2-space indent until T-003's formatting baseline.
+- **C++ exceptions and RTTI are disabled** (`sdkconfig`). No `try`/`catch`; prefer `strtol` + `errno` over `std::stoi`.
+- **Blocking on `portMAX_DELAY`** is used throughout `main.cpp` (15 sites). For new code, prefer `pdMS_TO_TICKS(...)` timeouts with a log-on-failure path.
+- **Logging:** `ESP_LOGI/W/E(TAG, ...)` with a per-file `TAG`; `main.cpp` uses `"AstrOs Screen"`. Default and maximum log level are INFO, so `ESP_LOGD` is compiled out. Never log secrets. The WiFi password is logged only as a length, but the API key is printed in full by three INFO lines in `astros_http_client.cpp` today (`PLAN.md` Backlog).
+
+## Things that are *not* in the repo (yet)
+
+- No tests, CI, version file, or formatter. These arrive with `PLAN.md` § Release pipeline (T-001–T-004).
+- No Cursor / Copilot rules. No submodules.
+
+## Workflow (MANDATORY)
+
+**NEVER write implementation code without a committed task file.** Quick-tier fixes are the only exception. Rationale and templates: [`.docs/agentic-workflow.md`](./.docs/agentic-workflow.md). Task IDs are per-repo (independent of AstrOs.ESP's and AstrOs.Server's sequences).
+
+> **Note on plan mode:** Claude Code's in-session plan mode writes ephemeral working drafts to `~/.claude/plans/<session>.md`. Those are scratch. The committed task file in `.docs/tasks/` is the source of truth.
+
+### Session ritual
+
+- **Open:** read `PLAN.md` (repo root) and state current status (active project, in-progress task, what's next) before touching code.
+- **Close:** update the `PLAN.md` Status block; append a Log entry (dated header + short sub-bullets) for any completed task. Quick fixes stay out of the Log. A session that ends without this is not finished.
+- `PLAN.md` is authoritative over agent memory: when they disagree, `PLAN.md` wins.
+
+### Three tiers
+
+- **Quick:** small, minimally invasive fixes during bench testing or feature review (logging tweaks, wording/copy changes, typo corrections, stack-size bumps driven by an observed high-water mark). No artifact; fix directly on the active branch. If it grows, stop and promote to a task.
+- **Task:** anything else that passes the five sizing rules as one unit. One file: `.docs/tasks/T-NNN-<slug>.md` from [`.docs/templates/task.md`](./.docs/templates/task.md).
+- **Project:** work that fails the sizing rules. Run a seam-discovery session (`superpowers:brainstorming`) to split it into task files + a `PLAN.md` section before implementing anything. Split at the natural seams (Server contract / data → task and queue wiring → UI → hardware QA) so each task compiles and ships on its own.
+
+### Task rules
+
+- The task file's Context / Contract / Task / Acceptance criteria / Out of scope / Verification sections are written and **committed before implementation code**. The Implementation checklist is added when work starts; check off + commit as work proceeds.
+- **Sizing rules** (all must hold, else split): one session with headroom; zero unmade architectural decisions; independently verifiable; pinned interfaces; a diff small enough that it will actually be read.
+- Treat the **Contract** section as immutable: the Server HTTP contract, NVS layouts on Screens already in the field, the partition table, release artifact names, the LVGL lock rule. If it seems wrong, stop and raise it; do not adapt it silently. If a needed contract doesn't exist, designing it is its own task.
+- Respect **Out of scope**. Adjacent improvements go in a note or the `PLAN.md` Backlog, not the diff.
+- Never make an architectural decision mid-task. If one surfaces, stop, state the options, and wait.
+- A task is done only when its **Verification** section runs green; never claim completion without running it. Done also includes updating the owning feature's QA plan in `.docs/qa/`, moving the task file to `.docs/tasks/completed/`, and flipping the `PLAN.md` checkbox.
+- If the diff is ballooning past what the task implies, stop and propose a split.
+
+## QA Test Plans
+
+For each feature, create a manual QA test plan in `.docs/qa/` with a descriptive filename (e.g., `server-connection.md`, `config-sync.md`). Each plan should include:
+
+- **Preconditions:** required state/setup before testing
+- **Step-by-step test cases:** numbered steps with specific user actions
+- **Expected results:** what should happen after each step or group of steps
+- **Edge cases / negative tests:** invalid inputs, error states, boundary conditions
+
+QA plans are committed alongside the feature work they cover. Completing a task includes updating the owning feature's QA plan (or creating it if the feature is new): the feature plans are the living regression suite, and there is no per-task QA intermediate. See `.docs/qa/README.md`.
+
+## Skills & Subagents
+
+Use the following skills and subagents as part of the development workflow:
+
+- **Brainstorming** (`superpowers:brainstorming`): Always brainstorm before building new features. It's also the vehicle for seam-discovery sessions that decompose project-tier work into tasks.
+- **Write Plan** (`superpowers:writing-plans`): Use when authoring project-tier task sets. The output lands as task files in `.docs/tasks/` (template: `.docs/templates/task.md`) plus a `PLAN.md` section, not standalone plan documents.
+- **Execute Plan** (`superpowers:executing-plans`): Use to execute written implementation plans with review checkpoints.
+- **TDD** (`superpowers:test-driven-development`): Applies to code that can be tested off-device, today the build scripts under `scripts/`. When new logic *could* be pure (no ESP-IDF, FreeRTOS, or LVGL), default to writing it that way so a host test can cover it. For code that touches FreeRTOS, drivers, LVGL, or hardware, use QA plans.
+- **Feature Dev** (`feature-dev:feature-dev`): Use for guided feature development with codebase understanding and architecture focus.
+- **Debugging** (`superpowers:systematic-debugging`): Use systematic debugging for any bug, test failure, or unexpected behavior before proposing fixes.
+- **Verification** (`superpowers:verification-before-completion`): Always verify before claiming work is done or creating a PR. Run the checks and confirm output: evidence before assertions.
+- **Code Review** (`superpowers:requesting-code-review`): Request a code review after completing significant features or before merging.
+- **Parallel Agents** (`superpowers:dispatching-parallel-agents`): Use parallel agents for independent tasks that can be worked on without shared state or sequential dependencies.
