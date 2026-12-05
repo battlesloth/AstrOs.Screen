@@ -1,0 +1,102 @@
+name: RC Build
+
+# Every push to main (a develop → main merge) tags v<VERSION>-RC.<N+1> and publishes a pre-release.
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# Serialize RC builds: two merges racing must not compute the same tag number.
+concurrency:
+  group: rc-build
+  cancel-in-progress: false
+
+jobs:
+  compute-tag:
+    name: Compute and push the next RC tag
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      version: ${{ steps.tag.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Compute and push the RC tag
+        id: tag
+        run: |
+          set -euo pipefail
+          # A manual run from another branch would tag a non-main commit as an RC.
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::RC builds run from main only (this run: $GITHUB_REF)."
+            exit 1
+          fi
+          TAG=$(python3 scripts/next_tag.py rc)
+          VERSION=${TAG#v}
+          echo "Creating ${TAG}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG" -m "RC build $VERSION"
+          git push origin "$TAG"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build and package
+    needs: compute-tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      IDF_CONTAINER_ENGINE: docker
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch tags, so version_gen.py sees the new RC tag
+        run: git fetch --tags origin
+
+      - name: Build
+        run: ./idf.sh build
+
+      - name: Package (refuses unless the binary embeds this version)
+        env:
+          VERSION: ${{ needs.compute-tag.outputs.version }}
+        run: ./idf.sh exec scripts/package.sh "$VERSION" wz8048c050
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 5
+
+  release:
+    name: Publish the GitHub pre-release
+    needs: [compute-tag, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: firmware
+          path: artifacts/
+
+      - name: Create the pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.compute-tag.outputs.tag }}
+          VERSION: ${{ needs.compute-tag.outputs.version }}
+        run: |
+          set -euo pipefail
+          ls -l artifacts/
+          gh release create "$TAG" artifacts/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --prerelease \
+            --title "$TAG" \
+            --notes "Release candidate $VERSION."
