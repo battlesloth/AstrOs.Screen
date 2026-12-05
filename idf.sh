@@ -87,7 +87,10 @@ if [ "$needs_port" -eq 1 ]; then
     fi
 fi
 
-run+=("$IDF_IMAGE")
+# The image's own entrypoint sources export.sh, which prints its environment banner on
+# stdout. Source it here with that output on stderr, so stdout carries only the command's
+# output and $(./idf.sh exec …) works in scripts.
+run+=(-e IDF_EXPORT_QUIET=1 --entrypoint bash "$IDF_IMAGE" -c '. "$IDF_PATH/export.sh" >&2 && exec "$@"' idf.sh)
 if [ "$1" = "exec" ]; then
     shift
     [ $# -gt 0 ] || usage
