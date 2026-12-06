@@ -134,7 +134,7 @@ A firmware flash running on the Server gives `Panic stop failed (423): a firmwar
 
 **Expected:**
 - No modal appears from the state checks.
-- The log has at most one `Panic state check failed` per 5 s, no `Failed to send message to UI update queue` and no `Wifi Task Stack HWM`.
+- The log has at most one `Panic state check failed` per 5 s from the poll, plus one right after the panic (step 2). ESP-IDF adds its own `transport_base` error lines. There's no `Failed to send message to UI update queue` and no `Wifi Task Stack HWM`.
 - Panic Stop's failure modal appears within about 2 s of the press: `Failed to send panic stop command`, or `Panic stop failed (502)` behind nginx.
 - After the restart, checks succeed silently, and the button shows the Server's state (a restarted Server isn't panicked).
 

@@ -60,20 +60,20 @@ AstrOs.Server latches panic. While `inPanicStop` is set, it silently drops every
 
 ## Acceptance criteria
 
-- [ ] `./idf.sh build` passes, and `git status --porcelain` is clean afterwards.
-- [ ] **Bench (Jeff, Server running T-031), panic from the Screen:**
+- [x] `./idf.sh build` passes, and `git status --porcelain` is clean afterwards.
+- [x] **Bench (Jeff, Server running T-031), panic from the Screen:**
   - Panic Stop: within about 1 s the button reads `clear panic`, in the Clear Panic color, with the label fitting the button.
   - Tapping it shows `Panic cleared`, and the button returns to `panic stop`, red.
-- [ ] **Bench, panic from the web UI:** the Screen's button turns into `clear panic` within about 5 s (the poll interval plus one check's round trip), and back within about 5 s of clearing from the web UI.
-- [ ] **Bench, repeated taps collapse:** with an unreachable server IP (QA case 2's method), tap a script button, then Panic Stop three times quickly. The log shows one `Sending panic stop`, after the request in flight: the script's, or a panic-state check's if one was running (QA case 15; final review).
-- [ ] **Bench, a script button while panicked** shows `Panic stop is active, clear it first`, and the log shows no `Sending script command`.
-- [ ] **Bench, Server process stopped for one minute** (its host stays up; QA case 16):
+- [x] **Bench, panic from the web UI:** the Screen's button turns into `clear panic` within about 5 s (the poll interval plus one check's round trip), and back within about 5 s of clearing from the web UI.
+- [x] **Bench, repeated taps collapse:** with an unreachable server IP (QA case 2's method), tap a script button, then Panic Stop three times quickly. The log shows one `Sending panic stop`, after the request in flight: the script's, or a panic-state check's if one was running (QA case 15; final review).
+- [x] **Bench, a script button while panicked** shows `Panic stop is active, clear it first`, and the log shows no `Sending script command`.
+- [x] **Bench, Server process stopped for one minute** (its host stays up; QA case 16):
   - No modal appears.
   - The log shows at most one failed panic-state check per 5 s, and no queue-send failures.
   - Panic Stop still shows its failure modal within about 2 s of the press.
 - [ ] **Bench, WiFi dropped and reconnected while panicked,** with panic cleared on the Server during the drop: the button shows the Server's state within about 1 s of reconnecting (QA case 17).
 - [ ] `wifiTask` never logs `Wifi Task Stack HWM` during the bench.
-- [ ] `.docs/qa/panic-stop.md` is extended.
+- [x] `.docs/qa/panic-stop.md` is extended.
 
 ## Out of scope
 
@@ -180,3 +180,30 @@ AstrOs.Server latches panic. While `inPanicStop` is set, it silently drops every
   - Both have been there since `1fc60d4` (2025-11-05).
 - **Fix (`5669480`):** keep the default flags, and log a failed mount and carry on. `uiUpdateTask` already shows `SD Card error` for it.
 - **Regression case:** `.docs/qa/local-build.md` case 15.
+
+**Bench results** (Jeff, 2026-12-06): firmware `1.0.0-dev.82` (`811dcfd`), with the laptop's AstrOs.Server (T-031) behind socat on port 80. Times are the Screen's uptime unless marked.
+- **Build:** `./idf.sh build` passed, and `git status --porcelain` was clean afterwards.
+- **SD quick fix:** `local-build.md` case 15 passed.
+  - Card out: one boot, `SD card not mounted; continuing without it`, the `SD Card error` modal, default buttons, WiFi up.
+  - Card back: `SD Card mounted successfully`, and the synced buttons returned.
+- **Case 12, panic from the Screen:** passed.
+  - Panic: the wake-up came at 11.205 s and `Server panic state: panicked` at 11.635 s, 0.43 s later. The modal read `Panic stop sent`.
+  - The label `clear panic` fits the button.
+  - Clear: wake-up at 27.295 s, `clear` at 28.175 s (0.88 s; the clear POST itself took 0.58 s). The modal read `Panic cleared`, and the button went back to red.
+- **Case 13, from the web UI:** passed, and the Screen showed no modal either way. A watcher polled the Server every 0.2 s and timed each change against the Screen's log line, in wall-clock time:
+  - Panic at 17:10:04.98 on the Server, seen on the Screen at 17:10:06.54 (1.6 s).
+  - Clear at 17:10:25.10, seen at 17:10:26.44 (1.3 s).
+- **Case 14, a script while panicked:** passed. At 122.585 s the log has `Script p1780249ghI refused: panic stop is active` and the modal. There is no `Sending script command` while panicked.
+- **Case 15, repeated taps collapse:** passed. The Server IP was the dead `192.168.40.249`, and `Host set to` confirms it.
+  - Script `s1780245rYD` was sent at 260.105 s and failed at 265.115 s.
+  - At 265.155 s came **one** `PANIC_BUTTON` wake-up and **one** `Sending panic stop`. That request failed at 270.185 s with **one** modal.
+  - An earlier round at 244.0 s was a script only, with no panic taps (Jeff).
+- **Case 16, the Server process stopped:** passed. The API was down from about 427 s to 492 s.
+  - There were 15 poll failures, one every 5 s (`ESP_ERR_HTTP_FETCH_HEADER`: socat accepts the connection, then resets it), plus ESP-IDF's own `transport_base` lines.
+  - The panic's own state check failed once more at 448.6 s.
+  - The only modal was the panic's: wake-up at 448.585 s, modal at 448.605 s (`STATUS -1`, `Failed to send panic stop command`).
+  - No `Failed to send message to UI update queue` and no dropped panic.
+  - After the restart there were no more failures, and one of the Screen's poll connections showed up on port 80 (17:18:31). The button stayed red, since a restarted Server isn't panicked.
+- **Ruling:** read case 16's "at most one failed check per 5 s" as counting the poll.
+  - The extra failure at 448.6 s is the check after the panic, which Task step 2 runs whatever the outcome. `panic-stop.md` case 16 now says so.
+  - Cost if wrong: one more W line per tap during an outage.
