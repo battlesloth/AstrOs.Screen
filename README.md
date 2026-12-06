@@ -1,6 +1,9 @@
 # AstrOs Screen
 This project is for a portable touch screen remote to trigger animations for [AstrOs](https://github.com/battlesloth/AstrOs.Server). It syncs with the configurations on the AstrOs Remote web page.
 
+## Requirements
+- Panic Stop needs an AstrOs.Server that accepts the Screen's API key on its panic routes (AstrOs.Server T-031). No Server release includes it yet, so run AstrOs.Server's `develop` until one does.
+
 ## Main Screen
 
 ![AstrOs Screen Main](https://github.com/battlesloth/AstrOs.Screen/blob/main/.readme_files/AstrOsMain.jpg)

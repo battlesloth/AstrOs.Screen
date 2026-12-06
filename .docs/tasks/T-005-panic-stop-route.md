@@ -89,7 +89,7 @@ On the 2026-12-05 bench, Panic Stop got a 404. The firmware sends `GET /api/remo
 - [x] `SendPanicStop`: `POST /api/panicStop` with its own handler and modal text
 - [x] `onPanicStop`: `xQueueSendToFront`
 - [x] Build, `git status --porcelain`, the `getDestination().c_str()` grep
-- [ ] Docs: `.docs/qa/panic-stop.md`, `CLAUDE.md`, `.docs/qa/local-build.md`, README
+- [x] Docs: `.docs/qa/panic-stop.md`, `CLAUDE.md`, `.docs/qa/local-build.md`, README (a new Requirements section, naming the Server's `develop`: no Server release includes T-031 yet; its newest tag is `v.0.3.0`)
 - [ ] Final review (fresh reviewer) and its fixes
 - [ ] Bench (Jeff): the acceptance cases, with a Server running T-031
 
