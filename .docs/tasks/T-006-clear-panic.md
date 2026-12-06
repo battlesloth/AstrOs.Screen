@@ -170,3 +170,13 @@ AstrOs.Server latches panic. While `inPanicStop` is set, it silently drops every
   - Double modals from the sync and script handlers: Backlog.
 
   Cost if wrong: each item is recorded where its owner will see it.
+
+**Quick fix during the bench** (Jeff, 2026-12-06: "let's just fix it in this branch"). Outside T-006's scope, carried on its branch by Jeff's call:
+- The first flash boot-looped six times. The SD card had popped out, `sdmmc_card_init` timed out, and ESP-IDF's mount cleanup asserted.
+- **Cause:**
+  - `mountSdCard` overwrote `SDSPI_HOST_DEFAULT()`'s flags, dropping `SDMMC_HOST_FLAG_DEINIT_ARG`.
+  - `deinit` and `deinit_p` share a union (`sdmmc_types.h:195-196`), and `call_host_deinit` (`vfs_fat_sdmmc.c`) picks one by that flag. So the cleanup called `sdspi_host_remove_device` with no handle.
+  - `Init` also returned the mount error to `app_main`'s `ESP_ERROR_CHECK`.
+  - Both have been there since `1fc60d4` (2025-11-05).
+- **Fix (`5669480`):** keep the default flags, and log a failed mount and carry on. `uiUpdateTask` already shows `SD Card error` for it.
+- **Regression case:** `.docs/qa/local-build.md` case 15.

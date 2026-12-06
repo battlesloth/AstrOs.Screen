@@ -111,3 +111,14 @@ Covers building, flashing and monitoring the Screen through `./idf.sh` (T-001), 
 1. `./idf.sh exec env GIT_DIR=/nonexistent idf.py reconfigure`, then `./idf.sh reconfigure`.
 
 **Expected:** (1) prints a CMake warning `version_gen: git unavailable; building as 1.0.0-dev.0` and still configures; the second command restores the real version.
+
+### 15. Boot without an SD card
+The SD card can work loose in the case. Before the fix (`5669480`), a card that failed to init made the Screen reboot forever: `sdmmc_card_init failed (0x107)`, then `assert failed: uxQueueMessagesWaiting`, with no Panic button reachable.
+1. With the Screen off or held in RESET, take the SD card out. Boot it.
+2. Put the card back and tap RESET.
+
+**Expected:**
+- (1) one boot, no `assert failed` and no reboot. The log has `sdmmc_card_init failed`, then `SD card not mounted; continuing without it`.
+- The main screen comes up with the default buttons and an `SD Card error` modal. WiFi connects, and Panic Stop works.
+- Sync gets `Failed to save scripts`, since there's nowhere to save.
+- (2) the card mounts (`SD Card mounted successfully`), and the synced buttons are back.
