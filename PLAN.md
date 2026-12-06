@@ -42,7 +42,7 @@ Spec: `.docs/specs/20261205-1908-panic-stop-and-clear-design.md` (approved 2026-
 - [x] **T-005**: Send Panic Stop to the Server's `POST /api/panicStop` (`.docs/tasks/completed/T-005-panic-stop-route.md`). Also fixes the freed `host` pointer in every request, which may bear on project A. Done 2026-12-06: PR #3, merged as `9b8135a`
   - Contract and spec corrected 2026-12-06 on Jeff's ruling to match reality. The 404 cutoff is commit `b59cac87`, not "v0.2.0": no Server release tag contains it. The 503 has two causes, an incompatible database or serial setup skipped at startup; a serial device that fails after startup still gets 200 (merged with PR #3)
 - [ ] **T-006**: Clear panic from the Screen, like the web remote (`.docs/tasks/T-006-clear-panic.md`, branch `feature/T-006-clear-panic`): after T-005
-  - From T-005's review: two front-sends run in reverse order, so Clear then Panic pressed behind a busy request would run Panic first and end cleared. T-006 must prevent or accept that. Also copy T-005's shape: decide the modal once, from `perform`'s result
+  - From T-005's review: two front-sends run in reverse order, so a leftover Clear could run after a later Panic and end cleared. Jeff, 2026-12-06: the last tap wins (one pending-action slot and a single wake-up; task step 5). Also copy T-005's shape: decide the modal once, from `perform`'s result
 
 ## Planned projects (not yet decomposed; rolling wave)
 
@@ -90,7 +90,7 @@ Jeff's list (2026-12-05), not necessarily in this order. Each gets a seam-discov
 - **A sync over 2 KB is cut off (A or E):** `MAX_HTTP_OUTPUT_BUFFER` is 2048 in `astros_http_client.cpp`. A longer response is truncated and saved to the SD card, and the Screen still says "Sync Complete". It may account for some "sync doesn't work" reports.
 - **API key logged in full:** three INFO lines in `main/httpclient/astros_http_client.cpp`, two in `SetApiKey` and one at the start of `SendSyncRequest`. Fits A or E.
 - **Panic dropped silently when `wifiQueue` is full** (T-005 review): if `xQueueSendToFront` times out after 500 ms, `onPanicStop` frees the message with no log or modal. Rare (10 items queued behind a slow request), but it's the safety control. Fits A or E.
-- **Every response's modal covers Panic Stop** (T-005 review): `Script sent` and the others fill the screen (800×480), so stopping right after a script press takes two taps. Fits B or T-006.
+- **Every response's modal covers Panic Stop** (T-005 review): `Script sent` and the others fill the screen (800×480), so stopping right after a script press takes two taps. Project B, designed with the hold or cooldown (Jeff, 2026-12-06): the full-screen modal also catches a stray tap after Panic Stop turns into Clear Panic.
 - **Double modals:** `httpSyncHandler` and `httpScriptHandler` post on `HTTP_EVENT_DISCONNECTED`, which can fire twice for one request, and the senders post again on a transport error. Fits A or E (T-005 decides its modal once, in `SendPanicStop`).
 - **`sendToUiQueue` takes `char *`,** so every string literal passed to it warns (`-Wwrite-strings`). `const char *` would clear them. Fits E.
 - **For AstrOs.Server, not here** (T-005 review): `/panicStop` answers 200 after the serial link drops (only a skipped serial setup gives 503), so the Screen shows `Panic stop sent` though nothing reached the droid. Jeff to carry it to AstrOs.Server's backlog.

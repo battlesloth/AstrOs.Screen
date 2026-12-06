@@ -6,6 +6,8 @@
 
 ## Context
 
+> Amended 2026-12-06, before implementation, with Jeff's rulings: the last tap wins (Task step 5), and the modal covering the Panic button stays in project B (Out of scope).
+
 AstrOs.Server latches panic. While `inPanicStop` is set, it silently drops every new script or playlist, still answering 200, until `POST /panicClear`. The web mobile remote turns its Panic button into Clear Panic for this. Jeff, 2026-12-05: the Screen does the same.
 - Design: `.docs/specs/20261205-1908-panic-stop-and-clear-design.md`.
 - Project: `PLAN.md` § Panic Stop and Clear Panic.
@@ -32,7 +34,7 @@ AstrOs.Server latches panic. While `inPanicStop` is set, it silently drops every
 ## Task
 
 1. **Messages** (`main/messaging/astros_messaging.hpp`):
-   - `AstrOsWifiMessageType::PANIC_CLEAR` and `PANIC_STATE_CHECK`;
+   - `AstrOsWifiMessageType::PANIC_STOP` becomes `PANIC_BUTTON`, a wake-up that carries no intent (step 5). New: `PANIC_STATE_CHECK`;
    - `AstrOsUiMessageType::PANIC_STATE`, whose `message` is `"1"` while the Server is panicked and `"0"` otherwise.
 2. **HTTP** (`main/httpclient/`):
    - **`void SendPanicClear()`:** the clear request above. Modal on 2xx: `Panic cleared`. Otherwise: `panicFailureMessage("Clear panic", status)`, or `Failed to send clear panic command` when there's no status.
@@ -45,8 +47,14 @@ AstrOs.Server latches panic. While `inPanicStop` is set, it silently drops every
 4. **UI** (`uiUpdateTask`, `PANIC_STATE`):
    - It sets `bool isPanicked`. Under `xGuiSemaphore`, it switches `ui_mainscreen_lblpanicstop` between `clear panic` and `panic stop` (the generated text, restored exactly), and `ui_mainscreen_btnpanicstop`'s background between a Clear Panic color and `0xB81C1C`.
    - Clear Panic is blue, matching the web remote's (AstrOs.Server `.docs/qa/panic-state.md`); the builder picks the shade, readable under the white label.
-5. **Presses:**
-   - `onPanicStop` posts `PANIC_CLEAR` when `isPanicked` and `PANIC_STOP` otherwise, both to the front of the queue. Both are taps.
+5. **Presses: the last tap wins** (Jeff, 2026-12-06). Both are taps.
+   - One shared slot holds the pending panic action: none, stop or clear.
+     - `onPanicStop` swaps its intent into the slot: clear when `isPanicked`, stop otherwise.
+     - It posts a `PANIC_BUTTON` wake-up to the front of the queue only when the slot was empty, so at most one wake-up is ever queued.
+   - `wifiTask`, on `PANIC_BUTTON`, swaps the slot back to empty and sends what it held: `SendPanicStop()` or `SendPanicClear()`, then `CheckPanicState()`.
+   - Why: front-sends run newest-first. With one message per tap, a slow Server could run a leftover Clear after a later Panic and end cleared. With the slot, duplicate taps collapse into one request, and the Server ends where the last tap said.
+   - If the wake-up can't be posted (the queue stayed full for 500 ms), the slot is emptied and the drop is logged. The missing modal stays in the Backlog.
+   - The slot's logic has no ESP-IDF dependency, so a scratch host check covers it, as T-005's did.
    - `sendScriptToQueue` shows the modal `Panic stop is active, clear it first` instead of sending while `isPanicked`.
 6. **QA:** extend `.docs/qa/panic-stop.md` with the cases below.
 
@@ -57,6 +65,7 @@ AstrOs.Server latches panic. While `inPanicStop` is set, it silently drops every
   - Panic Stop: within about 1 s the button reads `clear panic`, in the Clear Panic color, with the label fitting the button.
   - Tapping it shows `Panic cleared`, and the button returns to `panic stop`, red.
 - [ ] **Bench, panic from the web UI:** the Screen's button turns into `clear panic` within 5 s, and back within 5 s of clearing from the web UI.
+- [ ] **Bench, repeated taps collapse:** with an unreachable server IP (QA case 2's method), tap a script button, then Panic Stop three times quickly. The log shows one `Sending panic stop`, after the script's request fails.
 - [ ] **Bench, a script button while panicked** shows `Panic stop is active, clear it first`, and the log shows no `Sending script command`.
 - [ ] **Bench, Server stopped for one minute:**
   - No modal appears.
@@ -72,6 +81,7 @@ AstrOs.Server latches panic. While `inPanicStop` is set, it silently drops every
 - A WebSocket client.
 - Showing panic state anywhere but the Panic button.
 - Re-exporting SquareLine.
+- The full-screen response modal covering the Panic button: project B, designed together with the hold or cooldown (Jeff, 2026-12-06).
 
 ## Verification
 
@@ -83,6 +93,7 @@ AstrOs.Server latches panic. While `inPanicStop` is set, it silently drops every
 - **Polls piling up** behind a slow Server. Pinned by `panicCheckPending` and the Server-stopped case.
 - **Panic stuck behind a poll:** the worst case is one in-flight check's 2 s timeout. Pinned by the Server-stopped case's timing.
 - **A stale button** after someone else panics or clears, or after WiFi drops. Pinned by the web-UI and reconnect cases.
+- **The last tap wins:** a tap posts a wake-up only when the slot was empty, and `wifiTask` empties the slot when it takes one. No interleaving may leave an intent in the slot with no wake-up queued. Pinned by the scratch host check and the repeated-taps case.
 - **LVGL touched outside the lock,** or from the `esp_timer` callback. The callback only posts to the queue; every UI change happens in `uiUpdateTask` under `xGuiSemaphore`.
 
 ## Implementation checklist
