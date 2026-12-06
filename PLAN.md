@@ -4,11 +4,11 @@ Workflow rules: `CLAUDE.md` (Workflow section). Rationale and templates: `.docs/
 
 ## Status
 
-Active:  Panic Stop and Clear Panic: AstrOs.Server T-031 merged (its PR #151). T-005 implemented and reviewed on `feature/T-005-panic-stop-route`; open until Jeff's bench and PR. Release pipeline (C): T-001–T-003 done; T-004 held on purpose (Next)
-Now:     Jeff: push `feature/T-005-panic-stop-route` and bench it with a Server running T-031 (`.docs/qa/panic-stop.md` cases 1–5; case 2 needs an unreachable server IP), then open the PR. PR #2 is closed; `ci/T-003-github-check` still exists on GitHub and locally
-Next:    T-006 (Clear Panic), and project A's WiFi fixes (seam discovery first; findings in § Planned projects), maybe B (UI speed). The first `develop` → `main` merge, which publishes `v1.0.0-RC.1` and closes T-004, waits until those land (Jeff, 2026-12-05). Jeff also rules on the release guards (Backlog)
+Active:  Panic Stop and Clear Panic: AstrOs.Server T-031 and T-005 done; T-006 next. Release pipeline (C): T-001–T-003 done; T-004 held on purpose (Next)
+Now:     T-006 (Clear Panic): its task file is committed; add its implementation checklist and start (§ Panic Stop and Clear Panic has T-005's notes for it). Jeff: delete `ci/T-003-github-check` on GitHub (the local copy is gone)
+Next:    Project A's WiFi fixes (seam discovery first; findings in § Planned projects), maybe B (UI speed). The first `develop` → `main` merge, which publishes `v1.0.0-RC.1` and closes T-004, waits until those land (Jeff, 2026-12-05). Jeff also rules on the release guards (Backlog)
 Blocked: none (`develop` is pushed and protected like AstrOs.ESP's)
-Last:    2026-12-06: T-005 implemented: `POST /api/panicStop`, panic to the front of the queue, status-naming modals, the freed `host` pointer fixed; built, and a fresh review found no code issues (QA plan fixed). Earlier: T-003 done on GitHub (PR #2), project A investigated
+Last:    2026-12-06: T-005 done (PR #3): `POST /api/panicStop`, panic to the front of the queue, status-naming modals, the freed `host` pointer fixed; bench cases 1–5 pass. Earlier: T-003 done on GitHub (PR #2), project A investigated
 
 ## Release pipeline (C)
 
@@ -36,11 +36,11 @@ Spec: `.docs/specs/20261205-1114-workflow-and-release-pipeline-design.md` (appro
 
 ## Panic Stop and Clear Panic (catch-up with AstrOs.Server)
 
-Spec: `.docs/specs/20261205-1908-panic-stop-and-clear-design.md` (approved 2026-12-05). The Screen catches up with AstrOs.Server's panic routes (since `b59cac87`, 2026-04-08): Jeff's ruling, the Server is correct. Order: AstrOs.Server T-031 → T-005 → T-006. Each Screen bench needs a Server running T-031.
+Spec: `.docs/specs/20261205-1908-panic-stop-and-clear-design.md` (approved 2026-12-05). The Screen catches up with AstrOs.Server's panic routes (since `b59cac87`, 2026-04-08): Jeff's ruling, the Server is correct. Order: AstrOs.Server T-031 → T-005 → T-006. Each Screen bench needs a Server running T-031. On Jeff's bench that's the laptop's (`192.168.40.92`), and the Screen stays pointed at it until the Pi's Server (`.76`) gets a version with T-031. The Screen only uses port 80, so the laptop needs its port-80 bridge to the Server's 3000 (socat) running.
 
 - [x] **AstrOs.Server T-031**: accept the API key (`x-token`) on `/panicStop` and `/panicClear` (in that repo: `.docs/tasks/T-031-panic-routes-accept-api-key.md`): merged into its `develop` (PR #151). No Server tag includes it yet
-- [ ] **T-005**: Send Panic Stop to the Server's `POST /api/panicStop` (`.docs/tasks/T-005-panic-stop-route.md`, branch `feature/T-005-panic-stop-route`). Also fixes the freed `host` pointer in every request, which may bear on project A. Implemented 2026-12-06 and reviewed; open until Jeff's bench and PR
-  - Contract and spec corrected 2026-12-06 on Jeff's ruling to match reality (on the branch). The 404 cutoff is commit `b59cac87`, not "v0.2.0": no Server release tag contains it. The 503 has two causes, an incompatible database or serial setup skipped at startup; a serial device that fails after startup still gets 200
+- [x] **T-005**: Send Panic Stop to the Server's `POST /api/panicStop` (`.docs/tasks/completed/T-005-panic-stop-route.md`). Also fixes the freed `host` pointer in every request, which may bear on project A. Done 2026-12-06: PR #3, merged as `9b8135a`
+  - Contract and spec corrected 2026-12-06 on Jeff's ruling to match reality. The 404 cutoff is commit `b59cac87`, not "v0.2.0": no Server release tag contains it. The 503 has two causes, an incompatible database or serial setup skipped at startup; a serial device that fails after startup still gets 200 (merged with PR #3)
 - [ ] **T-006**: Clear panic from the Screen, like the web remote (`.docs/tasks/T-006-clear-panic.md`, branch `feature/T-006-clear-panic`): after T-005
   - From T-005's review: two front-sends run in reverse order, so Clear then Panic pressed behind a busy request would run Panic first and end cleared. T-006 must prevent or accept that. Also copy T-005's shape: decide the modal once, from `perform`'s result
 
@@ -58,7 +58,7 @@ Jeff's list (2026-12-05), not necessarily in this order. Each gets a seam-discov
     - Every failure (WiFi down, wrong IP, Server off, timeout) shows the same "Failed to send script command".
   - **Ruled out: Server latency.** nginx serves `/api/` on port 80, and `runScript` queues and answers 200 at once (AstrOs.Server `api_server.ts:1467`). The Screen's default timeout is 5 s.
   - **Ranked lower:**
-    - T-005's freed `host` pointer: undefined behavior, but an IPv4 host is at most 15 characters, so its text sits in the dead temporary's small-string buffer, which nothing overwrites before `esp_http_client_init` `strdup`s it.
+    - The freed `host` pointer (fixed by T-005, 2026-12-06): undefined behavior, but an IPv4 host is at most 15 characters, so its text sits in the dead temporary's small-string buffer, which nothing overwrites before `esp_http_client_init` `strdup`s it.
     - `httpClient`'s strings are written by `uiUpdateTask` and the LVGL handlers and read by `wifiTask` without a lock. The window is tiny, and losing the race is more likely a crash than a failed request.
     - The default `WIFI_PS_MIN_MODEM` power save (unproven).
     - Router mode: fast scan joins the first matching access point, not the strongest, and never roams.
@@ -112,7 +112,7 @@ Jeff's list (2026-12-05), not necessarily in this order. Each gets a seam-discov
   - PR validation fails on a `-dev.0` version and on a modified `sdkconfig` or `dependencies.lock` after the build.
   - The hook reads `git diff -z`; the hook and `check-format.sh` warn when clang-format isn't 18.x.
   - `idf.sh`'s port detection: skip `exec` arguments (`./idf.sh exec grep -rn flash main/` asks for the board), handle `-p/dev/…`, and stop saying "set ESPPORT" after an explicit `-p`. It also passes `-p` through, so `./idf.sh exec -p PORT cmd` fails (`exec: -p: invalid option`).
-  - Killing `./idf.sh` with SIGKILL leaves its container running, still holding the serial port, because podman can't forward that signal. Ctrl-C is fine.
+  - Killing `./idf.sh` with SIGKILL leaves its container running, still holding the serial port, because podman can't forward that signal. Ctrl-C is fine. A backgrounded `./idf.sh monitor` (no terminal) also ignored SIGINT and SIGTERM sent to `podman run` (2026-12-06); `podman stop` ended it. Likely cause, unverified: `exec "$@"` makes `idf.py` PID 1 in the container, which ignores signals it has no handler for. `podman run --init` is the candidate fix.
   - The README offers docker locally; rootful docker leaves root-owned `build/` and `managed_components/`. Add a caveat or drop it.
   - Pin `IDF_IMAGE` by digest, so a re-pushed `v5.2.2` tag can't make a cached local image differ from CI's fresh pull.
   - T-001's task file still describes `GIT_CONFIG_COUNT` and the image entrypoint. Add an amendment note pointing at `7af11b6` and the entrypoint override.
@@ -123,6 +123,12 @@ Jeff's list (2026-12-05), not necessarily in this order. Each gets a seam-discov
 
 ## Log
 
+- 2026-12-06: T-005 done (PR #3, merged as `9b8135a`)
+  - Panic Stop sends `POST /api/panicStop` with `x-token`, goes to the front of `wifiQueue`, and decides its modal once. `panicFailureMessage` names 401, 404, 423, 500 and 503. The freed `host` pointer is fixed in all three requests
+  - Contract amended on Jeff's ruling: cutoffs by commit (`b59cac87`), and the 503's two causes
+  - Bench (`1.0.0-dev.67`, laptop Server with T-031): `.docs/qa/panic-stop.md` cases 1–5 pass. Case 2 needs a dead server IP so the queue builds; panic jumped every queued script in three rounds. Cases 6–11 not run
+  - Fresh review: no code findings. QA plan fixed (cases 2, 7 and 10, the v0.2.0 label); minors and declined items to Backlog
+  - The Screen now points at the laptop's Server until the Pi's gets T-031 (§ Panic Stop and Clear Panic)
 - 2026-12-05: T-003 done on GitHub
   - Throwaway PR #2 into `develop`, not merged. An empty commit ran green: `1.0.0-dev.63`, so no `-dev.0` under CI's rootful docker. One bad line in `main/main.cpp` turned `format` and `build` red; `script-tests` stayed green
   - QA plan `pr-validation.md` cases 4–6: the throwaway-PR method, with no force push
