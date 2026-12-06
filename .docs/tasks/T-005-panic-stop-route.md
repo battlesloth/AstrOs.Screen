@@ -83,4 +83,20 @@ On the 2026-12-05 bench, Panic Stop got a 404. The firmware sends `GET /api/remo
 
 <!-- Added when work STARTS, not at authoring time. Check off + commit as work proceeds. -->
 
-- [ ]
+- [x] Task file: this checklist (branch `feature/T-005-panic-stop-route` off `develop` at `1d24100`; AstrOs.Server T-031 merged as its PR #151)
+- [ ] `panicFailureMessage`: a scratch host check first (not committed: a host test target is out of scope), seen failing, then the function
+- [ ] Freed `host` pointer: a local `std::string` in `SendSyncRequest`, `SendScriptCommand` and `SendPanicStop`
+- [ ] `SendPanicStop`: `POST /api/panicStop` with its own handler and modal text
+- [ ] `onPanicStop`: `xQueueSendToFront`
+- [ ] Build, `git status --porcelain`, the `getDestination().c_str()` grep
+- [ ] Docs: `.docs/qa/panic-stop.md`, `CLAUDE.md`, `.docs/qa/local-build.md`, README
+- [ ] Final review (fresh reviewer) and its fixes
+- [ ] Bench (Jeff): the acceptance cases, with a Server running T-031
+
+**Checked before writing code (ESP-IDF 5.2.2 source in the pinned image):**
+- A POST with no body sends `Content-Length: 0` (`post_len` starts at 0, and `http_client_prepare_first_line` writes it). So nginx won't answer 411.
+- An empty API key is `""`, not NULL, so `x-token:` is still sent (empty) and the Server answers 401. Only a NULL value deletes a header.
+
+**Rulings:**
+- The modal is decided once, in `SendPanicStop`, from `esp_http_client_perform`'s result and the status code. `httpPanicHandler` only logs `HTTP_EVENT_DISCONNECTED` (URL and status). Why: ESP-IDF fires `DISCONNECTED` from every `esp_http_client_close`, and a failed request can close twice (once in `perform`, once in `cleanup`), so a handler that posts modals can show two. Cost if wrong: small; T-006 copies whichever shape this lands.
+- Progress is tracked here, not in a `.superpowers/` ledger: this checklist is the repo's record. Cost if wrong: none.
