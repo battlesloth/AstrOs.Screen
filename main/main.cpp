@@ -573,7 +573,8 @@ void onPanicStop(lv_event_t *e)
     msg.type = AstrOsWifiMessageType::PANIC_STOP;
     msg.message = nullptr;
 
-    if (xQueueSend(wifiQueue, &msg, pdMS_TO_TICKS(500)) != pdTRUE)
+    // Ahead of any script commands still queued.
+    if (xQueueSendToFront(wifiQueue, &msg, pdMS_TO_TICKS(500)) != pdTRUE)
     {
         free(msg.message);
     }

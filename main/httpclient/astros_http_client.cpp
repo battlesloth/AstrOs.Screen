@@ -12,6 +12,7 @@ static const char *TAG = "AstrOsHttpClient";
 
 esp_err_t httpSyncHandler(esp_http_client_event_t *evt);
 esp_err_t httpScriptHandler(esp_http_client_event_t *evt);
+esp_err_t httpPanicHandler(esp_http_client_event_t *evt);
 void sendToUiQueue(AstrOsUiMessageType type, char *message);
 
 QueueHandle_t AstrOsHttpClient::queue;
@@ -62,8 +63,11 @@ void AstrOsHttpClient::SendSyncRequest()
 
     char response_buffer[MAX_HTTP_OUTPUT_BUFFER + 1] = {0};
 
+    // Outlives esp_http_client_init, which copies it; a temporary's c_str() would dangle.
+    std::string destination = getDestination();
+
     esp_http_client_config_t config = {
-        .host = getDestination().c_str(),
+        .host = destination.c_str(),
         .path = "/api/remotecontrolsync",
         .timeout_ms = 10 * 1000,
         .disable_auto_redirect = true,
@@ -102,9 +106,10 @@ void AstrOsHttpClient::SendSyncRequest()
 void AstrOsHttpClient::SendScriptCommand(std::string scriptId)
 {
     auto query = "id=" + scriptId;
+    std::string destination = getDestination();
 
     esp_http_client_config_t config = {
-        .host = getDestination().c_str(),
+        .host = destination.c_str(),
         .path = "/api/remotecontrol",
         .query = query.c_str(),
         .disable_auto_redirect = true,
@@ -128,32 +133,71 @@ void AstrOsHttpClient::SendScriptCommand(std::string scriptId)
 
 void AstrOsHttpClient::SendPanicStop()
 {
+    std::string destination = this->getDestination();
+
     esp_http_client_config_t config = {
-        .host = this->getDestination().c_str(),
-        .path = "/api/remotecontrol",
-        .query = "id=panic",
+        .host = destination.c_str(),
+        .path = "/api/panicStop",
         .disable_auto_redirect = true,
-        .event_handler = httpScriptHandler,
+        .event_handler = httpPanicHandler,
         .transport_type = HTTP_TRANSPORT_OVER_TCP,
     };
 
     esp_http_client_handle_t client = esp_http_client_init(&config);
+    if (client == NULL)
+    {
+        ESP_LOGE(TAG, "Failed to create the panic stop request");
+        sendToUiQueue(AstrOsUiMessageType::MODAL_MESSAGE, "Failed to send panic stop command");
+        return;
+    }
 
-    esp_http_client_set_method(client, HTTP_METHOD_GET);
+    esp_http_client_set_method(client, HTTP_METHOD_POST);
     esp_http_client_set_header(client, "x-token", this->apiKey.c_str());
 
     esp_err_t err = esp_http_client_perform(client);
+    int status = esp_http_client_get_status_code(client);
     esp_http_client_cleanup(client);
 
+    // Decided here, once per press: HTTP_EVENT_DISCONNECTED can fire twice for one failed request.
     if (logError(TAG, __func__, __LINE__, err))
     {
         sendToUiQueue(AstrOsUiMessageType::MODAL_MESSAGE, "Failed to send panic stop command");
+    }
+    else if (status >= 200 && status < 300)
+    {
+        sendToUiQueue(AstrOsUiMessageType::MODAL_MESSAGE, "Panic stop sent");
+    }
+    else
+    {
+        std::string message = panicFailureMessage("Panic stop", status);
+        sendToUiQueue(AstrOsUiMessageType::MODAL_MESSAGE, message.data());
     }
 }
 
 std::string AstrOsHttpClient::getDestination()
 {
     return this->useHost ? this->host : this->gateway;
+}
+
+std::string panicFailureMessage(const char *action, int status)
+{
+    std::string message = std::string(action) + " failed (" + std::to_string(status) + ")";
+
+    switch (status)
+    {
+    case 401:
+        return message + ": check the API key, or update AstrOs.Server";
+    case 404:
+        return message + ": update AstrOs.Server";
+    case 423:
+        return message + ": a firmware flash is running";
+    case 500:
+        return message + ": the Server hit an internal error";
+    case 503:
+        return message + ": check the Server (serial link or database)";
+    default:
+        return message;
+    }
 }
 
 // =======================================================================
@@ -342,6 +386,19 @@ esp_err_t httpScriptHandler(esp_http_client_event_t *evt)
     }
     default:
         break;
+    }
+    return ESP_OK;
+}
+
+// Logs only; SendPanicStop posts the modal.
+esp_err_t httpPanicHandler(esp_http_client_event_t *evt)
+{
+    if (evt->event_id == HTTP_EVENT_DISCONNECTED)
+    {
+        char url[256] = {0};
+        esp_http_client_get_url(evt->client, url, sizeof(url));
+        ESP_LOGI(TAG, "HTTP_EVENT_DISCONNECTED => URL: %s, STATUS: %d", url,
+                 esp_http_client_get_status_code(evt->client));
     }
     return ESP_OK;
 }
