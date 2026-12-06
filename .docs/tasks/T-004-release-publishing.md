@@ -69,7 +69,7 @@
 - [x] **Local packaging:** after `./idf.sh build`, `./idf.sh exec scripts/package.sh "$(python3 scripts/version_gen.py)" wz8048c050` writes the three named files.
 - [x] `./idf.sh exec esptool.py --chip esp32s3 image_info --version 2 artifacts/<…>-app.bin` reports the same version.
 - [x] `./idf.sh exec scripts/package.sh 9.9.9 wz8048c050` exits non-zero, names both versions, and writes nothing (review focus 1).
-- [ ] **Bench (Jeff):** the locally packaged `-flash.bin`, written at `0x0` with `./idf.sh exec esptool.py … write_flash 0x0 …`, boots to the main screen with the `App version:` line matching the filename.
+- [x] **Bench (Jeff):** the locally packaged `-flash.bin`, written at `0x0` with `./idf.sh exec esptool.py … write_flash 0x0 …`, boots to the main screen with the `App version:` line matching the filename.
 - [ ] **GitHub (Jeff, at the first `develop` → `main` merge, timing his call):**
   - A `v1.0.0-RC.1` pre-release appears with the three assets.
   - Its `-flash.bin` boots the Screen with `App version: 1.0.0-RC.1`.
@@ -97,7 +97,7 @@
 - [x] `rc-build.yml` and `release-build.yml`
 - [x] Acceptance: `next_tag.py rc` here, local packaging, `image_info` version, mismatch check
 - [x] Docs: `CLAUDE.md` § Release workflow, `.docs/qa/release-flashing.md`
-- [ ] Bench (Jeff): the packaged `-flash.bin` boots with the matching `App version:`
+- [x] Bench (Jeff): the packaged `-flash.bin` boots with the matching `App version:`
 - [ ] GitHub (Jeff): `v1.0.0-RC.1` at the first `develop` → `main` merge; later, `release/rel_1.0` → `v1.0.0`
 
 ## Results (2026-12-05)
@@ -110,6 +110,14 @@ All acceptance criteria except bench and GitHub pass, scripted and run from scra
 - The merged image holds the bootloader, partition table and app byte-for-byte at the `flash_args` offsets.
 - `package.sh 9.9.9` exits non-zero, names both versions, and leaves `artifacts/` unchanged.
 - actionlint passes on both workflows.
+
+### Bench (2026-12-05)
+
+- **Image:** `astros-screen-1.0.0-dev.59-wz8048c050-flash.bin`, packaged from `develop` after the GT911 fix merged; the `dev.50` files, built with the bad GT911, were deleted unflashed.
+- **Settings kept:** `read_flash 0x9000 0x7000` (NVS and phy_init) first, after esptool reported the Screen's MAC. The backup was checked (not all `0xFF`; namespace `config` and keys `ssid`, `apikey` present) before anything was written.
+- **Write:** `write_flash 0x0`, in the same download-mode session (`--before no_reset`), 1,839,120 bytes, hash verified.
+- **Blank boot:** `App version:      1.0.0-dev.59`, matching the filename; `Service Config Not Loaded`; the UI came up; no `ESP_ERROR_CHECK` and no reboot.
+- **Restore:** `write_flash 0x9000` of the backup, hash verified. Next boot: `Service Config Loaded`, WiFi connected (`sta ip`) about 1 s after the UI. The backup was then deleted.
 - **Review focus 1, rehearsed end to end** in a throwaway clone: with `v1.0.0-RC.1` and `v1.0.0` on HEAD, the version resolves to `1.0.0`, the build packages as `1.0.0` (its app image says `1.0.0`), packaging as `1.0.0-RC.1` is refused, and the next release tag is `v1.0.1`.
 
 Findings:

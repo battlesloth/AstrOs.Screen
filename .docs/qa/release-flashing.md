@@ -4,7 +4,8 @@ Covers the RC and release workflows (`rc-build.yml`, `release-build.yml`), `scri
 
 ## Preconditions
 
-- The Screen on USB; note its port (`ls /dev/ttyUSB* /dev/ttyACM*`). You are in `dialout`.
+- The Screen on USB; note its port (`ls -l /dev/serial/by-id/` lists it as `usb-1a86_USB_Serial-…`). You are in `dialout`.
+- **Download mode:** the Screen can't be reset over USB. Before each esptool command, hold BOOT, tap RESET, release BOOT; tap RESET afterwards to boot. After a `read_flash`, esptool's stub is still running, so a following command can skip the reset with `--before no_reset`.
 - **The files inside the repo:** `./idf.sh exec` only sees the repo directory. Download a release's files into `artifacts/` (gitignored), or package locally (case 1).
 - For cases 4–5: the Screen configured (WiFi, API key, server IP or access-point mode) and synced, so you can tell whether settings survive.
 
@@ -35,6 +36,12 @@ Covers the RC and release workflows (`rc-build.yml`, `release-build.yml`), `scri
 - The Screen reaches the main screen.
 - Settings are empty (WiFi, API key, server IP): the merged image overwrites NVS.
 - The button names still come from the SD card's `scripts.json`.
+
+**To keep the settings** (benching a build, not checking a fresh install):
+- Before step 2: `./idf.sh exec esptool.py --chip esp32s3 -p <port> read_flash 0x9000 0x7000 build/settings-backup.bin`. Check that esptool reported the Screen's MAC. `0x9000`–`0xFFFF` is NVS plus phy_init (`astros_partitions.csv`), exactly what the merged image overwrites besides the bootloader, partition table and app.
+- After checking the blank boot: `./idf.sh exec esptool.py --chip esp32s3 -p <port> write_flash 0x9000 build/settings-backup.bin`, then boot.
+
+**Expected:** the boot log shows `Service Config Loaded`, and WiFi connects. The backup holds the WiFi password and API key in clear: delete it once the settings are back.
 
 ### 4. Update with the app-only binary (keeps settings)
 1. Configure WiFi, the API key and the server, and sync.

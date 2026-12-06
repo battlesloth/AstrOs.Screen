@@ -4,13 +4,12 @@ Workflow rules: `CLAUDE.md` (Workflow section). Rationale and templates: `.docs/
 
 ## Status
 
-Active:  Release pipeline (C): T-001 and T-002 done (benched 2026-12-05, with the GT911 fix). T-003 and T-004 open until Jeff's checks
-Now:     Jeff: PR `fix/T-001-gt911-pin` into `develop`, before any `develop` → `main` merge (`develop` without it boot-loops the Screen and would ship as `v1.0.0-RC.1`). Then:
-         - bench: a packaged `-flash.bin` written at `0x0` (T-004); it wipes the Screen's settings
+Active:  Release pipeline (C): T-001 and T-002 done (benched 2026-12-05, with the GT911 fix). T-004 benched 2026-12-05. T-003 and T-004 open until Jeff's GitHub checks
+Now:     Jeff: push `develop`. It has the GT911 fix and the panic docs, merged locally 2026-12-05, and must reach GitHub before any `develop` → `main` merge (without the fix the Screen boot-loops, and that would ship as `v1.0.0-RC.1`). Then:
          - GitHub: PR validation green with `1.0.0-dev.N` (not `-dev.0`) in the build log (T-003); the first `develop` → `main` merge publishes `v1.0.0-RC.1` (T-004)
-Next:    Panic Stop and Clear Panic: AstrOs.Server T-031, then T-005 and T-006 (Jeff reviews the task files first). Jeff also rules on the two release guards (Backlog). Then the next project from A, B, D, E, F, in Jeff's order
+Next:    Panic Stop and Clear Panic: AstrOs.Server T-031 (its task file is on that repo's local `develop`; Jeff pushes it), then T-005 and T-006 (Jeff reviews the task files first). Jeff also rules on the two release guards (Backlog). Then the next project from A, B, D, E, F, in Jeff's order
 Blocked: none (`develop` is pushed, the default branch, and protected like AstrOs.ESP's)
-Last:    2026-12-05: T-001/T-002 bench found and fixed a GT911 boot loop; Panic Stop 404: the firmware predates AstrOs.Server v0.2.0's panic route
+Last:    2026-12-05: T-004 bench: the packaged `-flash.bin` boots blank at `0x0`, settings backed up and restored. Earlier: the T-001/T-002 bench found and fixed a GT911 boot loop, and Panic Stop's 404 was designed into T-031/T-005/T-006
 
 ## Release pipeline (C)
 
@@ -34,7 +33,7 @@ Spec: `.docs/specs/20261205-1114-workflow-and-release-pipeline-design.md` (appro
 - [x] **T-001**: Build the firmware locally in a pinned ESP-IDF container (`.docs/tasks/completed/T-001-container-build.md`, branch `feature/T-001-container-build`): done 2026-12-05. The bench found a GT911 boot loop, fixed on `fix/T-001-gt911-pin`
 - [x] **T-002**: Version builds from `VERSION` and git (`.docs/tasks/completed/T-002-versioning.md`, branch `feature/T-002-versioning`): done 2026-12-05
 - [ ] **T-003**: Validate PRs and set the formatting baseline (`.docs/tasks/T-003-pr-validation.md`, branch `ci/T-003-pr-validation`): merged locally 2026-12-05; open until PR validation runs green on GitHub
-- [ ] **T-004**: Publish RC and release builds to GitHub Releases (`.docs/tasks/T-004-release-publishing.md`, branch `ci/T-004-release-publishing`): merged locally 2026-12-05; open until the bench and the first RC on GitHub
+- [ ] **T-004**: Publish RC and release builds to GitHub Releases (`.docs/tasks/T-004-release-publishing.md`, branch `ci/T-004-release-publishing`): merged locally 2026-12-05; benched 2026-12-05; open until the first RC on GitHub
 
 ## Panic Stop and Clear Panic (catch-up with AstrOs.Server)
 
@@ -101,6 +100,8 @@ Jeff's list (2026-12-05), not necessarily in this order. Each gets a seam-discov
   - Fixed build: one clean boot, ESP-IDF v5.2.2, `App version: 1.0.0-dev.52`, WiFi, touch, Sync 200, `monitor` and Ctrl-]
   - Found: Panic Stop 404. The firmware predates AstrOs.Server v0.2.0's `POST /panicStop`; Jeff: the Server is correct, the Screen is out of date. Designed and split into AstrOs.Server T-031 and T-005/T-006 (§ Panic Stop and Clear Panic)
   - GitHub: branch protection on `main`, `develop` and `release/*` (same settings as AstrOs.ESP), and merged branches auto-delete
+  - Merged locally into `develop`: `fix/T-001-gt911-pin`, then `docs/panic-stop-and-clear`. AstrOs.Server's T-031 task file fast-forwarded onto its local `develop`
+  - T-004 bench: `1.0.0-dev.59` `-flash.bin` at `0x0` boots blank with the matching `App version:`; NVS backed up first and restored after (`Service Config Loaded`, WiFi up). Backup-and-restore steps added to `.docs/qa/release-flashing.md` case 3
 - 2026-12-05: Release pipeline (C) implemented and merged into `develop` locally. All four tasks stay open on Jeff's bench and GitHub checks
   - T-001: `./idf.sh` (ESP-IDF 5.2.2 under podman or docker). Fixed the component manager's random order rewriting `sdkconfig` (`PYTHONHASHSEED=0`) and the image banner polluting `exec`'s stdout
   - T-002: `VERSION` + `scripts/version_gen.py` → `PROJECT_VER`. `--deps` contract amended for packed refs
