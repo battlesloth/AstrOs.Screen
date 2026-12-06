@@ -58,12 +58,12 @@ Panic Stop is the Screen's safety control, and it has been broken against every 
   - A request carrying neither credential is still refused with 401.
 - `GET /api/panicState` is unchanged: unauthenticated, `{"inPanicStop": <bool>}`.
 
-### Screen T-005: the requests
+The two Screen tasks were split while planning (2026-12-05) so that each can be checked on the bench by itself: a Clear request with no button to press couldn't be. T-005 makes Panic Stop work again; T-006 adds the clear and state requests along with the UI that uses them.
+
+### Screen T-005: Panic Stop works again
 
 - **Panic stop:** `POST /api/panicStop`, with `x-token`.
-- **Panic clear:** `POST /api/panicClear`, with `x-token`.
-- **Panic state:** `GET /api/panicState`. Its `inPanicStop` goes to `uiQueue`.
-- **Queueing:** panic stop and panic clear go to the front of `wifiQueue` (`xQueueSendToFront`), so they're sent next, ahead of anything already queued.
+- **Queueing:** panic stop (and, in T-006, panic clear) goes to the front of `wifiQueue` (`xQueueSendToFront`), so they're sent next, ahead of anything already queued.
 - **Fix the freed `host` pointer in every request.** `getDestination()` returns a `std::string` by value, so the `.c_str()` stored in `esp_http_client_config_t.host` dangles before `esp_http_client_init` reads it. New requests must not copy this. It may bear on project A, the intermittent connection.
 - **Errors** show in the existing modal with the HTTP status:
   - 401: wrong API key, or a Server without T-031;
@@ -72,8 +72,10 @@ Panic Stop is the Screen's safety control, and it has been broken against every 
   - 500: the Server's serial link is down;
   - 503: the Server's database is incompatible, which blocks even panic.
 
-### Screen T-006: the UI
+### Screen T-006: Clear Panic
 
+- **Panic clear:** `POST /api/panicClear`, with `x-token`, to the front of `wifiQueue`.
+- **Panic state:** `GET /api/panicState`. Its `inPanicStop` goes to `uiQueue`. A failed check is logged, never shown.
 - While the Server is panicked, the Panic button reads "Clear Panic" and changes color, and pressing it sends panic clear.
 - **When the Screen checks the panic state:** every 5 s while WiFi is connected (2 s timeout, at most one check queued), plus right after each Panic or Clear response.
 - **Taps, not holds:** both buttons work on a tap. Panic should be instant, and clearing starts nothing by itself.

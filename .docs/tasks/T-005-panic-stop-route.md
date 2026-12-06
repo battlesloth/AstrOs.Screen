@@ -1,0 +1,86 @@
+# T-005: Send Panic Stop to the Server's POST /api/panicStop
+
+<!-- File: .docs/tasks/T-005-panic-stop-route.md. Branch: feature/T-005-panic-stop-route. PR title: "T-005: Send Panic Stop to the Server's POST /api/panicStop".
+     Everything above "Implementation checklist" is written and committed BEFORE implementation code.
+     Sizing rules and rationale: .docs/agentic-workflow.md §1. -->
+
+## Context
+
+On the 2026-12-05 bench, Panic Stop got a 404. The firmware sends `GET /api/remotecontrol?id=panic`, but AstrOs.Server dropped that in v0.2.0 (`b59cac87`) for `POST /panicStop`. Jeff's ruling: the Server is correct and the Screen is out of date.
+- Design: `.docs/specs/20261205-1908-panic-stop-and-clear-design.md`.
+- Project: `PLAN.md` § Panic Stop and Clear Panic.
+- This task makes Panic Stop work again. T-006 adds Clear Panic.
+
+**Depends on AstrOs.Server T-031** (`/panicStop` and `/panicClear` accept `x-token`). The code can be written first, but the bench needs a Server running T-031; without it, Panic Stop gets a 401.
+
+## Contract (pinned — do not change)
+
+- **The request:** `POST /api/panicStop` to the configured destination (the server IP in router mode, else the WiFi gateway). Header `x-token: <API key>`. No body, no query.
+- **Its responses:**
+  - 200 `{"message":"success"}`;
+  - 401 wrong API key, or a Server without T-031;
+  - 404 a Server older than v0.2.0;
+  - 423 a firmware flash is running;
+  - 500 the Server's serial link is down;
+  - 503 the Server's database is incompatible.
+- **Unchanged:** `GET /api/remotecontrolsync`, `GET /api/remotecontrol?id=<command>`, and `x-token` on every request.
+- **Also pinned:** NVS layouts, the partition table, release artifact names, the LVGL lock rule, and `main/ui/` (generated; not edited).
+
+## Task
+
+1. **The request:** `AstrOsHttpClient::SendPanicStop()` (`main/httpclient/astros_http_client.cpp`) sends the request above, with a response handler of its own; `httpScriptHandler` keeps its "Script …" wording. The modal text:
+   - 2xx: `Panic stop sent`
+   - otherwise: `panicFailureMessage("Panic stop", status)`
+   - transport error, no status: `Failed to send panic stop command` (existing text)
+2. **`std::string panicFailureMessage(const char *action, int status)`,** declared in `astros_http_client.hpp` (T-006 reuses it). It returns `"<action> failed (<status>)"` plus a reason:
+   - 401: `: check the API key, or update AstrOs.Server`
+   - 404: `: update AstrOs.Server`
+   - 423: `: a firmware flash is running`
+   - 500: `: the Server's serial link is down`
+   - 503: `: the Server's database needs attention`
+   - any other status: no suffix
+3. **Panic jumps the queue:** `onPanicStop` (`main/main.cpp`) posts `PANIC_STOP` with `xQueueSendToFront` instead of `xQueueSend`. The 500 ms send timeout and the free-on-failure stay.
+4. **Fix the freed `host` pointer** in `SendSyncRequest`, `SendScriptCommand` and `SendPanicStop`:
+   - The bug: `getDestination()` returns a `std::string` by value, so `.host = getDestination().c_str()` points into a temporary that is destroyed before `esp_http_client_init` reads it.
+   - The fix: hold the destination in a local `std::string` that lives until `esp_http_client_init` returns. That's enough, because `esp_http_client_init` copies the config strings.
+5. **QA and docs:** create `.docs/qa/panic-stop.md` (preconditions, cases, edge cases). Update:
+   - `CLAUDE.md` § The AstrOs.Server contract (the panic line);
+   - `.docs/qa/local-build.md` case 4's known-failure line;
+   - the README: a requirements line saying Panic Stop needs an AstrOs.Server that includes T-031. Name its first release once one exists; until then, its `develop`. The Screen release that ships this repeats it in its notes.
+
+## Acceptance criteria
+
+- [ ] `./idf.sh build` passes, and `git status --porcelain` is clean afterwards (no `sdkconfig` or lock churn).
+- [ ] `grep -rn 'getDestination().c_str()' main/` prints nothing.
+- [ ] The serial log for a Panic press shows `URL: http://<server>/api/panicStop`, with no `?id=panic`.
+- [ ] **Bench (Jeff, Server running T-031):**
+  - Panic Stop shows `Panic stop sent`.
+  - The Server logs `panic stop`, and `curl http://<server>/api/panicState` from the laptop prints `{"inPanicStop":true}`. Clear it from the web UI afterwards.
+- [ ] **Bench, queue order:** tap three script buttons, then Panic Stop, quickly. The log shows `Sending panic stop` ahead of every script command still waiting in the queue.
+- [ ] **Bench, wrong API key** (temporarily, in Settings): Panic Stop shows `Panic stop failed (401): check the API key, or update AstrOs.Server`. Restore the key afterwards.
+- [ ] **Bench, no regression:** Sync and a script button still work.
+- [ ] `.docs/qa/panic-stop.md`, `CLAUDE.md` and `.docs/qa/local-build.md` are updated.
+
+## Out of scope
+
+- Clear Panic, the panic-state check and the button change: T-006.
+- A host test target for pure logic like `panicFailureMessage` (`PLAN.md` Backlog).
+- Other HTTP-client debt: the API key logged in full, and the sync handler's static buffers (Backlog, projects A and E).
+- Any Server change: AstrOs.Server T-031.
+
+## Verification
+
+- `./idf.sh build` and `git status --porcelain`.
+- `grep -rn 'getDestination().c_str()' main/`.
+- The bench cases above, with `./idf.sh -p <port> monitor` running. Hold BOOT, tap RESET and release BOOT to flash, then tap RESET to boot.
+
+**Review focus** (failure modes the cases above don't fully exercise):
+- A Panic press arriving while a sync is in flight. It waits for that one request, at most its 10 s timeout, but must not wait behind anything still queued.
+- An empty or unset API key must not crash the request: the header is sent, and the Server answers 401.
+- A 2xx other than 200 counts as success.
+
+## Implementation checklist
+
+<!-- Added when work STARTS, not at authoring time. Check off + commit as work proceeds. -->
+
+- [ ]
