@@ -34,7 +34,10 @@ Against a responsive Server this can't fail: each request finishes before the ne
 2. On the main screen, within a second or two: tap three script buttons, then Panic Stop.
 3. Wait for the requests to time out. Then restore the Server IP and the router setting.
 
-**Expected:** the log shows the first `Sending script command`, then `Sending panic stop`, then the other two `Sending script command` lines. The order is the evidence: panic waits for the one request in flight, never for the queued ones. Every request fails here (`Failed to send …` modals), panic included. A `Panic state check failed` line follows the panic's failure, after at most 2 s more.
+**Expected:** `Sending panic stop` comes after at most one request, the one in flight when Panic was tapped, and ahead of every `Sending script command` still queued. The order is the evidence: panic never waits for a queued script.
+- Usually that's the first `Sending script command`, then `Sending panic stop`, then the other two.
+- The panic-state poll also hangs on the dead address, for 2 s out of every 5 (a `Panic state check failed` line). If a check was in flight when you tapped, panic goes out right after it, ahead of all three scripts. That's also a pass.
+- Every request fails here (`Failed to send …` modals), panic included. A `Panic state check failed` line follows the panic's failure.
 
 ### 3. Sync and scripts still work
 1. Sync in Settings, close Settings, press a script button.
@@ -71,7 +74,10 @@ The Server answers 503 for two reasons only: it skipped serial setup at startup 
 ### 8. The Server can't be reached
 1. Stop the Server (or set a wrong server IP in router mode) while WiFi stays up. Press Panic Stop.
 
-**Expected:** after the connect timeout (5 s at most), `Failed to send panic stop command`. The log names the error (`ESP_ERR_HTTP_CONNECT` or similar), then `Panic state check failed`. Behind nginx (production), a stopped API answers `502 Bad Gateway` instead: `Panic stop failed (502)`.
+**Expected:** after the connect timeout, `Failed to send panic stop command`. The log names the error (`ESP_ERR_HTTP_CONNECT` or similar), then `Panic state check failed`.
+- With a wrong IP, the wait is up to about 7 s: a panic-state check may be in flight (2 s), then the panic's own 5 s connect timeout.
+- With the Server process stopped but its host up, the connection is refused at once, and the modal comes within about 2 s (case 16).
+- Behind nginx (production), a stopped API answers `502 Bad Gateway` instead: `Panic stop failed (502)`.
 
 ### 9. WiFi down
 1. Disconnect WiFi (turn the access point off and wait for the red indicator). Press Panic Stop.
@@ -83,7 +89,7 @@ A sync to a responsive Server finishes at once, and its `Sync Complete` modal mu
 1. Set it as in case 2, step 1. Press Sync, close Settings, then within a few seconds tap two script buttons and Panic Stop.
 2. Wait for the requests to time out, then restore the Server IP and the router setting.
 
-**Expected:** the log shows `Syncing scripts`, then, when the sync times out (about 10 s), `Sending panic stop` ahead of both `Sending script command` lines.
+**Expected:** the log shows `Syncing scripts`, then, when the sync times out (about 10 s), `Sending panic stop` ahead of both `Sending script command` lines. If a panic-state check was in flight when you pressed Sync (case 2), the sync waits for it, and panic can then go out ahead of the sync as well: also a pass.
 
 ### 11. Other statuses
 A firmware flash running on the Server gives `Panic stop failed (423): a firmware flash is running`, and a Server-side error gives `Panic stop failed (500): the Server hit an internal error`. Any other non-2xx status shows `Panic stop failed (<status>)` with no reason. Clear Panic shows the same texts, starting `Clear panic failed`. These are hard to provoke on demand; check them when the situation arises.
@@ -103,7 +109,7 @@ A firmware flash running on the Server gives `Panic stop failed (423): a firmwar
 1. Panic from the web UI's mobile remote (hold Stop All). Wait, watching the Screen.
 2. Clear it from the web UI (hold Clear Panic). Wait.
 
-**Expected:** within 5 s of each, the Screen's button turns into `clear panic`, then back to `panic stop`, with no modal. The log shows `Server panic state: panicked`, then `clear`.
+**Expected:** within about 5 s of each (the poll interval plus one check's round trip), the Screen's button turns into `clear panic`, then back to `panic stop`, with no modal. The log shows `Server panic state: panicked`, then `clear`.
 
 ### 14. A script button while panicked
 1. Panic (from the Screen or the web UI) and wait for `clear panic`. Press a script button.
@@ -117,10 +123,12 @@ A firmware flash running on the Server gives `Panic stop failed (423): a firmwar
 2. Tap a script button, then Panic Stop three times quickly.
 3. Wait for the requests to time out. Restore the Server IP and the router setting.
 
-**Expected:** one `Sending panic stop`, after the script's request fails, and one `Failed to send panic stop command` modal. Taps that land while a panic wake-up is queued change what it sends but queue nothing: the last tap wins.
+**Expected:** one `Sending panic stop` and one `Failed to send panic stop command` modal. Taps that land while a panic wake-up is queued change what it sends but queue nothing: the last tap wins.
+- The panic goes out after the request in flight. That's usually the script's, so `Sending panic stop` follows its failure.
+- If a panic-state check was in flight when you tapped (case 2), the panic goes out right after the check, ahead of the script. That's also a pass.
 
 ### 16. The Server stopped for a minute
-1. With WiFi up, stop the Server for one minute. (In production, stop the API behind nginx.) Watch the log.
+1. With WiFi up, stop the Server process for one minute; leave its host on the network. (In production, stop the API behind nginx.) With the host down instead, requests wait for their connect timeouts: that's case 8. Watch the log.
 2. During that minute, press Panic Stop once.
 3. Start the Server again.
 
@@ -131,9 +139,16 @@ A firmware flash running on the Server gives `Panic stop failed (423): a firmwar
 - After the restart, checks succeed silently, and the button shows the Server's state (a restarted Server isn't panicked).
 
 ### 17. WiFi dropped and reconnected while panicked
+The panic state must change while the Screen is off the network. If it doesn't, the button is already right when WiFi returns, and the case tests nothing.
 1. Panic, and wait for `clear panic`.
-2. Drop the Screen's WiFi: turn the access point off and wait for the red indicator.
-3. Clear panic from the web UI, if it can still reach the Server. Otherwise leave it set.
+2. Drop the Screen's WiFi: turn the access point off and wait for the red indicator next to the Panic button.
+3. While it's down, clear panic on the Server. If the web UI can't reach it, run this on the Server's host: `curl -X POST -H "x-token: <API key>" http://localhost:3000/api/panicClear` (T-031 accepts the key). Check with `curl http://localhost:3000/api/panicState`.
 4. Bring the WiFi back. If the indicator stays red, press Connect in Settings: WiFi reconnect gives up after five tries (project A).
 
-**Expected:** within about 1 s of the indicator turning green, the button shows the Server's state: `panic stop` if step 3 cleared it, `clear panic` if not. While the WiFi is down, tapping the button shows `Not connected to wifi`. Rebooting the Screen while panicked shows the same thing: the button reads `panic stop` at boot, and `clear panic` within about 1 s of WiFi connecting.
+**Expected:**
+- While the WiFi is down, tapping the button shows `Not connected to wifi`.
+- Within about 1 s of the indicator turning green, the button returns to `panic stop`, red, and the log shows `Server panic state: clear`.
+
+5. Panic again, wait for `clear panic`, and reboot the Screen (tap RESET).
+
+**Expected:** the button reads `panic stop` at boot, then `clear panic` within about 1 s of WiFi connecting.

@@ -64,14 +64,14 @@ AstrOs.Server latches panic. While `inPanicStop` is set, it silently drops every
 - [ ] **Bench (Jeff, Server running T-031), panic from the Screen:**
   - Panic Stop: within about 1 s the button reads `clear panic`, in the Clear Panic color, with the label fitting the button.
   - Tapping it shows `Panic cleared`, and the button returns to `panic stop`, red.
-- [ ] **Bench, panic from the web UI:** the Screen's button turns into `clear panic` within 5 s, and back within 5 s of clearing from the web UI.
-- [ ] **Bench, repeated taps collapse:** with an unreachable server IP (QA case 2's method), tap a script button, then Panic Stop three times quickly. The log shows one `Sending panic stop`, after the script's request fails.
+- [ ] **Bench, panic from the web UI:** the Screen's button turns into `clear panic` within about 5 s (the poll interval plus one check's round trip), and back within about 5 s of clearing from the web UI.
+- [ ] **Bench, repeated taps collapse:** with an unreachable server IP (QA case 2's method), tap a script button, then Panic Stop three times quickly. The log shows one `Sending panic stop`, after the request in flight: the script's, or a panic-state check's if one was running (QA case 15; final review).
 - [ ] **Bench, a script button while panicked** shows `Panic stop is active, clear it first`, and the log shows no `Sending script command`.
-- [ ] **Bench, Server stopped for one minute:**
+- [ ] **Bench, Server process stopped for one minute** (its host stays up; QA case 16):
   - No modal appears.
   - The log shows at most one failed panic-state check per 5 s, and no queue-send failures.
   - Panic Stop still shows its failure modal within about 2 s of the press.
-- [ ] **Bench, WiFi dropped and reconnected while panicked:** the button shows the Server's state within about 1 s of reconnecting.
+- [ ] **Bench, WiFi dropped and reconnected while panicked,** with panic cleared on the Server during the drop: the button shows the Server's state within about 1 s of reconnecting (QA case 17).
 - [ ] `wifiTask` never logs `Wifi Task Stack HWM` during the bench.
 - [ ] `.docs/qa/panic-stop.md` is extended.
 
@@ -110,7 +110,7 @@ AstrOs.Server latches panic. While `inPanicStop` is set, it silently drops every
 - [x] UI: `PANIC_STATE` switches the label and color under `xGuiSemaphore`; `onPanicStop` through the slot; scripts refused while panicked
 - [x] Build, `git status --porcelain`, clang-format
 - [x] Docs: `.docs/qa/panic-stop.md` (cases 12–17; cases 1–4, 8 and 11 updated), `CLAUDE.md`, README
-- [ ] Final review (fresh reviewer) and its fixes
+- [x] Final review (fresh reviewer) and its fixes
 - [ ] Bench (Jeff): the acceptance cases, with a Server running T-031
 
 **Rulings:**
@@ -127,3 +127,46 @@ AstrOs.Server latches panic. While `inPanicStop` is set, it silently drops every
 - Scratch host check (`PanicSlot` from its header; `parsePanicState` cut out of the source with `sed` and built with ESP-IDF's own cJSON, copied out of the container). 39 checks: six slot sequences, a two-thread stress test of the slot (200,000 taps: never two wake-ups, no empty take, nothing left over, last sent = last tapped) and 13 parse cases. RED first (the header, then the function, missing), then GREEN, 0 failures. Two deliberately broken slots fail it (one wake-up per tap: 6 failures; a take that doesn't empty: 4).
 - `./idf.sh build` passes (`1.0.0-dev.75`, app `0x1b2090` bytes, 15% of the partition free). The only new warning kind (`-Wdeprecated-enum-enum-conversion`) was fixed; the rest are the file's existing kinds (`-Wmissing-field-initializers` on the designated-init configs, `-Wwrite-strings`). `git status --porcelain` lists only the changed sources.
 - clang-format 18.1.8: clean on the five files.
+
+**Final review** (fresh reviewer, Opus; verdict "with fixes"):
+- **No code defects found.** It agreed with every ruling above, and checked them against the source:
+  - the slot invariant and `Cancel`'s safety, by reasoning and by rerunning the host check, mutants included;
+  - the LVGL lock;
+  - `CheckPanicState`'s timeouts, its `fetch_headers < 0` test and its close/cleanup, against ESP-IDF 5.2.2's `esp_http_client.c` and `esp_tls.c`;
+  - the Server's routes and its in-memory latch;
+  - TIME_WAIT reuse in lwIP under the 5 s poll;
+  - the label's width and the color's contrast.
+- Every finding below was re-checked before acting.
+- Final: fixed QA cases 2, 10 and 15, and the repeated-taps acceptance line.
+  - Against the dead address, the 5 s poll hangs for 2 s each time, so a check is in flight about 40% of the time. A tap then lands behind it, and the panic goes out ahead of the first script too. The old text ("after the script's request fails") would have failed a correct run.
+  - All three now pass "after the request in flight, whichever it is". Verified by reading: the order follows from the queue (front-sends) and the poll. The bench confirms it.
+- Final: fixed (re-graded from Minor to Important by effect: the bench runs next, from this plan) the QA plan's timings and case 17.
+  - Case 8's "5 s at most" is up to about 7 s now: a check in flight plus the 5 s connect timeout.
+  - Case 13 and its acceptance line say "about 5 s": the poll interval plus a round trip.
+  - Case 16 stops the Server process, not its host.
+  - Case 17's "left set" branch passed without testing anything. It now requires clearing on the Server during the drop (with `curl` on the Server's host if need be), plus a reboot step.
+- Final: Ruling: fixed Minor #1, the new `portMAX_DELAY` in the `PANIC_STATE` handler. CLAUDE.md asks new code to use timeouts with a log. Now it's 500 ms: on a timeout the button keeps its state and the next check retries; it logs `Panic state change deferred`. The count is back to CLAUDE.md's 15. Fixed Minor #7 with it (same lines): the `isPanicked` comment said every read is under the lock, but `uiUpdateTask`, the only writer, reads it outside. No host test can cover a FreeRTOS take; the build and the bench do. Cost if wrong: none.
+- Final: Ruling: the reviewer's "the WiFi indicator is on the Settings screen" (case 17) is rejected. `uiUpdateTask` also colors `ui_mainscreen_btnwifi` (`main.cpp`, the `WIFI_*` cases), and the README describes it next to the Panic button. Cost if wrong: none.
+- Final: minor (deferred): a tap on a button that still shows `panic stop` can send Clear.
+  - How: a poll flips the state while the finger is down, or less than a frame before it lifts, because `CLICKED` reads `isPanicked` on release.
+  - Most likely when two operators panic at once. The droid is already stopped by then, and the `Panic cleared` modal tells the operator.
+  - Fix options for project B, next to the hold or cooldown: record the intent on `LV_EVENT_PRESSED`, or read a tap within about 300 ms of a flip as Stop. Backlog.
+- Final: minor (deferred): `CheckPanicState` reads the body whatever the status. A non-200 with no Content-Length would wait the full 2 s read timeout, delaying a panic. No Server route answers that way. Read only on 200. Backlog (E).
+- Final: minor (deferred): `httpClient`'s strings race with `wifiTask`'s reads, as before, but the poll now reads `apiKey` every 5 s. A key longer than 15 characters is heap-allocated, so `SetApiKey` from `lvglTask` can free what `set_header` is reading. Project A's entry is updated.
+- Final: minor (deferred): `PLAN.md`'s Backlog says a dropped panic has "no log"; T-006 logs it. That, and the `Now:` line, are fixed at session close.
+- Final: Ruling (the reviewer's declined-to-judge list), each standing for T-006:
+  - Mashing the button can end in Clear: Out of scope (project B, Jeff 2026-12-06), and a clear starts nothing.
+  - After a failed panic, the inline state check delays a retry by up to 2 s: Task step 2 checks "whatever the outcome".
+  - A dropped panic (queue full for 500 ms) has no modal: Backlog. A check can now hold one of the 10 places.
+    - The reviewer suggests `wifiTask` drain the slot at the top of each loop (every 500 ms at most). A wake-up that couldn't be posted would then leave its action for `wifiTask` instead of being cancelled.
+    - That changes the slot's protocol, so it's for Jeff to rule on. Backlog.
+  - The response modal covers the button: project B, by ruling.
+  - The API key goes over plain HTTP to `/panicState` every 5 s: the Contract has the Screen send `x-token` anyway, and every request already sends it in clear.
+  - The button and script refusal can be about 5 s stale: the spec chose polling over a WebSocket.
+  - `isWifiConnected` stays true through the WiFi controller's retries, so checks fail quietly and a tap gives a send error: project A.
+  - A future `/panicState` body over 64 bytes fails every check, logged as `unreadable response`: the Task pins 64.
+  - The API key in INFO logs: Backlog.
+  - A Server trickling its response could stretch a check to about 6 s: not realistic for Express's one-segment JSON.
+  - Double modals from the sync and script handlers: Backlog.
+
+  Cost if wrong: each item is recorded where its owner will see it.
