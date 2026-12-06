@@ -25,7 +25,8 @@
 SemaphoreHandle_t xGuiSemaphore;
 bool isWifiConnected = false;
 bool sdCardMounted = false;
-// The Server's panic state as last checked. Written by uiUpdateTask and read by the LVGL handlers, under xGuiSemaphore.
+// The Server's panic state as last checked. uiUpdateTask, its only writer, changes it under xGuiSemaphore, and the LVGL
+// handlers read it under the same lock.
 bool isPanicked = false;
 
 //========== Panic ===========
@@ -493,16 +494,22 @@ void uiUpdateTask(void *arg)
             case AstrOsUiMessageType::PANIC_STATE:
             {
                 bool panicked = msg.message != nullptr && msg.message[0] == '1';
-                if (panicked != isPanicked && pdTRUE == xSemaphoreTake(xGuiSemaphore, portMAX_DELAY))
+                if (panicked == isPanicked)
                 {
-                    isPanicked = panicked;
-                    lv_label_set_text(ui_mainscreen_lblpanicstop, panicked ? "clear panic" : "panic stop");
-                    lv_obj_set_style_bg_color(ui_mainscreen_btnpanicstop,
-                                              lv_color_hex(panicked ? CLEAR_PANIC_COLOR : PANIC_STOP_COLOR),
-                                              LV_PART_MAIN);
-                    xSemaphoreGive(xGuiSemaphore);
-                    ESP_LOGI(TAG, "Server panic state: %s", panicked ? "panicked" : "clear");
+                    break;
                 }
+                // On a timeout the button keeps its state, and the next check (5 s at most) retries the change.
+                if (pdTRUE != xSemaphoreTake(xGuiSemaphore, pdMS_TO_TICKS(500)))
+                {
+                    ESP_LOGW(TAG, "Panic state change deferred: the GUI lock is busy");
+                    break;
+                }
+                isPanicked = panicked;
+                lv_label_set_text(ui_mainscreen_lblpanicstop, panicked ? "clear panic" : "panic stop");
+                lv_obj_set_style_bg_color(ui_mainscreen_btnpanicstop,
+                                          lv_color_hex(panicked ? CLEAR_PANIC_COLOR : PANIC_STOP_COLOR), LV_PART_MAIN);
+                xSemaphoreGive(xGuiSemaphore);
+                ESP_LOGI(TAG, "Server panic state: %s", panicked ? "panicked" : "clear");
                 break;
             }
             case AstrOsUiMessageType::SCRIPTS_RECEIVED:
