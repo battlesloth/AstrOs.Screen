@@ -54,16 +54,16 @@ On the 2026-12-05 bench, Panic Stop got a 404. The firmware sends `GET /api/remo
 
 ## Acceptance criteria
 
-- [ ] `./idf.sh build` passes, and `git status --porcelain` is clean afterwards (no `sdkconfig` or lock churn).
-- [ ] `grep -rn 'getDestination().c_str()' main/` prints nothing.
-- [ ] The serial log for a Panic press shows `URL: http://<server>/api/panicStop`, with no `?id=panic`.
-- [ ] **Bench (Jeff, Server running T-031):**
+- [x] `./idf.sh build` passes, and `git status --porcelain` is clean afterwards (no `sdkconfig` or lock churn).
+- [x] `grep -rn 'getDestination().c_str()' main/` prints nothing.
+- [x] The serial log for a Panic press shows `URL: http://<server>/api/panicStop`, with no `?id=panic`.
+- [x] **Bench (Jeff, Server running T-031):**
   - Panic Stop shows `Panic stop sent`.
   - The Server logs `panic stop`, and `curl http://<server>/api/panicState` from the laptop prints `{"inPanicStop":true}`. Clear it from the web UI afterwards.
-- [ ] **Bench, queue order:** tap three script buttons, then Panic Stop, quickly. The log shows `Sending panic stop` ahead of every script command still waiting in the queue. (Method: `.docs/qa/panic-stop.md` case 2, with an unreachable server IP so the queue can build; see the final review's ruling.)
-- [ ] **Bench, wrong API key** (temporarily, in Settings): Panic Stop shows `Panic stop failed (401): check the API key, or update AstrOs.Server`. Restore the key afterwards.
-- [ ] **Bench, no regression:** Sync and a script button still work.
-- [ ] `.docs/qa/panic-stop.md`, `CLAUDE.md` and `.docs/qa/local-build.md` are updated.
+- [x] **Bench, queue order:** tap three script buttons, then Panic Stop, quickly. The log shows `Sending panic stop` ahead of every script command still waiting in the queue. (Method: `.docs/qa/panic-stop.md` case 2, with an unreachable server IP so the queue can build; see the final review's ruling.)
+- [x] **Bench, wrong API key** (temporarily, in Settings): Panic Stop shows `Panic stop failed (401): check the API key, or update AstrOs.Server`. Restore the key afterwards.
+- [x] **Bench, no regression:** Sync and a script button still work.
+- [x] `.docs/qa/panic-stop.md`, `CLAUDE.md` and `.docs/qa/local-build.md` are updated.
 
 ## Out of scope
 
@@ -95,7 +95,7 @@ On the 2026-12-05 bench, Panic Stop got a 404. The firmware sends `GET /api/remo
 - [x] Build, `git status --porcelain`, the `getDestination().c_str()` grep
 - [x] Docs: `.docs/qa/panic-stop.md`, `CLAUDE.md`, `.docs/qa/local-build.md`, README (a new Requirements section, naming the Server's `develop`: no Server tag includes T-031; its tags, `v0.1.0`–`v.0.3.0`, are from 2023)
 - [x] Final review (fresh reviewer) and its fixes
-- [ ] Bench (Jeff): the acceptance cases, with a Server running T-031
+- [x] Bench (Jeff): the acceptance cases, with a Server running T-031
 
 **Checked before writing code (ESP-IDF 5.2.2 source in the pinned image):**
 - A POST with no body sends `Content-Length: 0` (`post_len` starts at 0, and `http_client_prepare_first_line` writes it). So nginx won't answer 411.
@@ -137,3 +137,34 @@ On the 2026-12-05 bench, Panic Stop got a 404. The firmware sends `GET /api/remo
   - Two front-sends run in reverse order (Clear then Panic behind a busy request would end with Clear): T-006 must handle it; raised with Jeff.
   - 500 ms blocking queue sends inside LVGL handlers: pre-existing, and the task pins the 500 ms.
   Cost if wrong: each item is recorded where its owner will see it.
+
+**Results (bench, 2026-12-06, Jeff with the agent reading the logs).** Setup:
+- Firmware `1.0.0-dev.67`, which is this branch at `7affc25`; `main/` hasn't changed since `8aaba5d`. Flashed to the WZ8048C050 over its CH340.
+- Router mode, Server IP pointed at a laptop running AstrOs.Server `develop` with T-031, on port 80 through a bridge to its port 3000.
+- Evidence came from three places: the serial monitor, the Server's log, and `curl http://<server>/api/panicState` from the laptop.
+
+`.docs/qa/panic-stop.md` cases 1–5 (the acceptance cases) all pass:
+- **Case 1, Panic Stop:**
+  - The modal read `Panic stop sent` and the playlist stopped.
+  - Screen log: `Sending panic stop`, then `URL: http://<server>/api/panicStop, STATUS: 200`, 30 ms later.
+  - Server log: `panic stop`, then `POST /panicStop 200` (5 ms). `/api/panicState` read `{"inPanicStop":true}`, and Jeff cleared it from the web UI.
+- **Case 2, queue order.** Server IP was set to a dead address on the subnet (no ping reply, ARP `FAILED`). Every request hung for its 5 s connect timeout, then failed with `ESP_ERR_HTTP_CONNECT`. Three rounds of taps, in send order:
+  - Round 3, the textbook one: script, **panic**, script, script.
+  - Round 2: script, **panic**, **panic**, script, script. Panic was tapped twice, and both copies went to the front.
+  - Round 1: script, **panic**, script, **panic**, then five scripts. A second batch of taps landed while the 3rd request was in flight. Its panic still went ahead of all five scripts queued behind it, and those kept their tap order.
+  - In every round, panic waited only for the one request already in flight.
+  - Each failed panic posted one modal, against two for each failed script (pre-existing double modals; Backlog). No reboot across 18 failed requests.
+- **Case 3, no regression:**
+  - Sync: `remotecontrolsync, STATUS: 200, LENGTH: 356` and `Sync Complete`.
+  - Script: `remotecontrol, STATUS: 200`, `Script sent`, and the Server logged `running playlist`.
+  - Afterwards the Server logged `Timeout for message` with `controllerStatus:{}`. That's its wait for a droid controller's acknowledgement, after the Screen already had its 200, so it's outside T-005.
+- **Case 4, wrong key** (one character changed, same length):
+  - Modal: `Panic stop failed (401): check the API key, or update AstrOs.Server`.
+  - Server log: `Invalid API key`, `POST /panicStop 401`. `/api/panicState` stayed `false`.
+  - A sync afterwards gave 200, which shows the key was restored.
+- **Case 5, empty key:**
+  - The Screen logged the key as set to `''` (length 0). The modal showed the same 401 text, and the Server logged `Invalid API key`.
+  - No crash or reboot; uptime ran straight through. `/api/panicState` stayed `false`.
+  - ESP-IDF also logged its `This request requires authentication…` warning on each 401, as the deferred minor above expects.
+
+Cases 6–11 weren't run: they cover older Servers, a 503 Server, an unreachable Server, WiFi down, a panic during a sync, and other statuses. The task's acceptance doesn't need them, and they stay in the plan as its regression suite.
