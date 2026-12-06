@@ -101,18 +101,29 @@ AstrOs.Server latches panic. While `inPanicStop` is set, it silently drops every
 <!-- Added when work STARTS, not at authoring time. Check off + commit as work proceeds. -->
 
 - [x] Task file: rulings (develop `a8098f8`) and this checklist (branch `feature/T-006-clear-panic` off `develop` at `a8098f8`)
-- [ ] Scratch host check first (not committed, as in T-005): `PanicSlot` and `parsePanicState`, seen failing, then each written
-- [ ] `PanicSlot` (`main/utility/panic_slot.hpp`, header-only, no ESP-IDF dependency)
-- [ ] Messages: `PANIC_STOP` → `PANIC_BUTTON`, `PANIC_STATE_CHECK`, `PANIC_STATE`
-- [ ] HTTP: `SendPanicClear`, sharing one POST helper with `SendPanicStop`; `CheckPanicState` and `parsePanicState`
-- [ ] `wifiTask`: `PANIC_BUTTON` through the slot, then `CheckPanicState`; `PANIC_STATE_CHECK`
-- [ ] Polling: the 5 s `esp_timer`, `panicCheckPending`, a check on `WIFI_CONNECTED`
-- [ ] UI: `PANIC_STATE` switches the label and color under `xGuiSemaphore`; `onPanicStop` through the slot; scripts refused while panicked
-- [ ] Build, `git status --porcelain`, clang-format
-- [ ] Docs: `.docs/qa/panic-stop.md`, `CLAUDE.md`
+- [x] Scratch host check first (not committed, as in T-005): `PanicSlot` and `parsePanicState`, seen failing, then each written
+- [x] `PanicSlot` (`main/utility/panic_slot.hpp`, header-only, no ESP-IDF dependency)
+- [x] Messages: `PANIC_STOP` → `PANIC_BUTTON`, `PANIC_STATE_CHECK`, `PANIC_STATE`
+- [x] HTTP: `SendPanicClear`, sharing one POST helper with `SendPanicStop`; `CheckPanicState` and `parsePanicState`
+- [x] `wifiTask`: `PANIC_BUTTON` through the slot, then `CheckPanicState`; `PANIC_STATE_CHECK`
+- [x] Polling: the 5 s `esp_timer`, `panicCheckPending`, a check on `WIFI_CONNECTED`
+- [x] UI: `PANIC_STATE` switches the label and color under `xGuiSemaphore`; `onPanicStop` through the slot; scripts refused while panicked
+- [x] Build, `git status --porcelain`, clang-format
+- [x] Docs: `.docs/qa/panic-stop.md` (cases 12–17; cases 1–4, 8 and 11 updated), `CLAUDE.md`, README
 - [ ] Final review (fresh reviewer) and its fixes
 - [ ] Bench (Jeff): the acceptance cases, with a Server running T-031
 
 **Rulings:**
 - Clear Panic's color is `0x2A5A97`, the web remote's (`AstrosMobileRemote.vue`, `.astros-mobile-remote__panic--clear`). White on it is about 7:1, against 6.5:1 on the red. Cost if wrong: a color change.
 - "clear panic" measures about 200 px in `ui_font_StarJedi_28` (full ASCII range, so `l`, `e` and `r` exist), against 179 px for "panic stop", inside the 220 px button. The bench confirms the fit. Cost if wrong: a shorter label.
+- `panicCheckPending` is a `std::atomic<bool>`, not the Task's `volatile bool`. Two posters exist (the timer task and `uiUpdateTask` on `WIFI_CONNECTED`), and an atomic exchange keeps them from both queuing a check. Cost if wrong: none.
+- `PANIC_STOP_COLOR`/`CLEAR_PANIC_COLOR` are set with the selector `LV_PART_MAIN` (0, the same as the generated `LV_PART_MAIN | LV_STATE_DEFAULT`); OR-ing the two enums is deprecated in C++ and warned. Cost if wrong: none.
+- Logging: the poll is quiet when it succeeds. `wifiTask` and `uiUpdateTask` skip their `Received … message` line for `PANIC_STATE_CHECK` and `PANIC_STATE`, and `uiUpdateTask` logs `Server panic state: panicked|clear` only on a change. A failed check logs one `Panic state check failed: <reason>` (ESP-IDF adds its own transport lines). Without this the log would grow by two lines every 5 s. Cost if wrong: a noisier or quieter log.
+- The button's label and color change only when the state changes, so a steady poll doesn't redraw it every 5 s. `isPanicked` keeps its last value across a failed check and a WiFi drop; the check on reconnect corrects it within about 1 s. Cost if wrong: a stale button until the next good check.
+- A failed `PANIC_BUTTON` post (the queue full for 500 ms) empties the slot and logs `Panic button dropped`. The modal for it stays in the Backlog (T-005's deferred minor). Cost if wrong: none; it was silent before.
+- `SendPanicStop` and `SendPanicClear` share one private POST helper, `sendPanicPost` (path, action name, two modal texts). `SendPanicStop()`'s pinned signature is unchanged. Cost if wrong: none.
+
+**Results (code):**
+- Scratch host check (`PanicSlot` from its header; `parsePanicState` cut out of the source with `sed` and built with ESP-IDF's own cJSON, copied out of the container). 39 checks: six slot sequences, a two-thread stress test of the slot (200,000 taps: never two wake-ups, no empty take, nothing left over, last sent = last tapped) and 13 parse cases. RED first (the header, then the function, missing), then GREEN, 0 failures. Two deliberately broken slots fail it (one wake-up per tap: 6 failures; a take that doesn't empty: 4).
+- `./idf.sh build` passes (`1.0.0-dev.75`, app `0x1b2090` bytes, 15% of the partition free). The only new warning kind (`-Wdeprecated-enum-enum-conversion`) was fixed; the rest are the file's existing kinds (`-Wmissing-field-initializers` on the designated-init configs, `-Wwrite-strings`). `git status --porcelain` lists only the changed sources.
+- clang-format 18.1.8: clean on the five files.

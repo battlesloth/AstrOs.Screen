@@ -1,14 +1,18 @@
-# QA: Panic Stop
+# QA: Panic Stop and Clear Panic
 
-Covers the Screen's Panic Stop button: `POST /api/panicStop` (T-005). Run it after any change to `SendPanicStop`, `panicFailureMessage`, `onPanicStop` or the HTTP client's request setup, and against each new AstrOs.Server release.
+Covers the Screen's Panic button.
+- Panic Stop, `POST /api/panicStop` (T-005).
+- Clear Panic, `POST /api/panicClear`, and the button following the Server's panic state, which the Screen polls with `GET /api/panicState` (T-006).
+
+Run it after any change to `SendPanicStop`, `SendPanicClear`, `CheckPanicState`, `panicFailureMessage`, `PanicSlot`, `onPanicStop`, the poll timer or the HTTP client's request setup, and against each new AstrOs.Server release.
 
 ## Preconditions
 
-- The Screen runs a build with T-005 (the boot log's `App version:` line), with `./idf.sh -p <port> monitor` attached.
+- The Screen runs a build with T-006 (the boot log's `App version:` line), with `./idf.sh -p <port> monitor` attached.
 - AstrOs.Server includes T-031 (API-key access to `/panicStop` and `/panicClear`). No Server release has it yet: run its `develop`.
 - The Screen is on WiFi (green indicator), reaching the Server as its access point or through a router. The API key in Settings is the one from the Server's Utility page. Sync has run.
 - One button runs a script long enough to see it stop.
-- The Server's web UI is open, to clear panic after each case that sets it. While panic is set, the Server answers scripts with 200 but drops them.
+- The Server's web UI is open (its mobile remote for cases 13 and 17). While panic is set, the Server answers scripts with 200 but drops them; clear it after each case that sets it, from the Screen or the web UI.
 - A laptop on the same network, for `curl`.
 
 ## Test cases
@@ -18,10 +22,11 @@ Covers the Screen's Panic Stop button: `POST /api/panicStop` (T-005). Run it aft
 
 **Expected:**
 - The modal reads `Panic stop sent`, and the droid stops.
-- The serial log has `Sending panic stop`, then `HTTP_EVENT_DISCONNECTED => URL: http://<server>/api/panicStop, STATUS: 200`, with no `?id=panic`.
+- The serial log has `Sending panic stop`, then `HTTP_EVENT_DISCONNECTED => URL: http://<server>/api/panicStop, STATUS: 200`, with no `?id=panic`, then `Server panic state: panicked`.
 - The Server logs `panic stop`, and `curl http://<server>/api/panicState` prints `{"inPanicStop":true}`.
+- Behind the modal, the button now reads `clear panic`, in blue (case 12).
 
-Clear panic from the web UI afterwards.
+Clear panic afterwards.
 
 ### 2. Panic goes ahead of queued scripts
 Against a responsive Server this can't fail: each request finishes before the next tap, and every response puts up a full-screen modal that catches the taps. So make requests hang:
@@ -29,19 +34,23 @@ Against a responsive Server this can't fail: each request finishes before the ne
 2. On the main screen, within a second or two: tap three script buttons, then Panic Stop.
 3. Wait for the requests to time out. Then restore the Server IP and the router setting.
 
-**Expected:** the log shows the first `Sending script command`, then `Sending panic stop`, then the other two `Sending script command` lines. The order is the evidence: panic waits for the one request in flight, never for the queued ones. Every request fails here (`Failed to send …` modals), panic included.
+**Expected:** the log shows the first `Sending script command`, then `Sending panic stop`, then the other two `Sending script command` lines. The order is the evidence: panic waits for the one request in flight, never for the queued ones. Every request fails here (`Failed to send …` modals), panic included. A `Panic state check failed` line follows the panic's failure, after at most 2 s more.
 
 ### 3. Sync and scripts still work
 1. Sync in Settings, close Settings, press a script button.
 
-**Expected:** `Sync Complete` and the Server's button names, then `Script sent` and the script runs. (A script while panic is set also reads `Script sent`, but the Server drops it: clear panic first.)
+**Expected:** `Sync Complete` and the Server's button names, then `Script sent` and the script runs. (While the Screen knows panic is set, it refuses scripts instead: case 14.)
 
 ## Edge cases / negative tests
 
 ### 4. Wrong API key
 1. In Settings, change one character of the API key and leave the field. Press Panic Stop.
 
-**Expected:** `Panic stop failed (401): check the API key, or update AstrOs.Server`, and `/api/panicState` still prints `{"inPanicStop":false}`. Restore the key.
+**Expected:** `Panic stop failed (401): check the API key, or update AstrOs.Server`, and `/api/panicState` still prints `{"inPanicStop":false}`. The button stays `panic stop`: `/api/panicState` needs no key, so the state check still works.
+
+2. Still with the wrong key, panic from the web UI, wait for the button to read `clear panic`, and tap it.
+
+**Expected:** `Clear panic failed (401): check the API key, or update AstrOs.Server`, and the button stays `clear panic`. Restore the key, and clear panic.
 
 ### 5. Empty API key
 1. Clear the API key field, leave it, press Panic Stop.
@@ -62,7 +71,7 @@ The Server answers 503 for two reasons only: it skipped serial setup at startup 
 ### 8. The Server can't be reached
 1. Stop the Server (or set a wrong server IP in router mode) while WiFi stays up. Press Panic Stop.
 
-**Expected:** after the connect timeout (5 s at most), `Failed to send panic stop command`. The log names the error (`ESP_ERR_HTTP_CONNECT` or similar).
+**Expected:** after the connect timeout (5 s at most), `Failed to send panic stop command`. The log names the error (`ESP_ERR_HTTP_CONNECT` or similar), then `Panic state check failed`. Behind nginx (production), a stopped API answers `502 Bad Gateway` instead: `Panic stop failed (502)`.
 
 ### 9. WiFi down
 1. Disconnect WiFi (turn the access point off and wait for the red indicator). Press Panic Stop.
@@ -77,4 +86,54 @@ A sync to a responsive Server finishes at once, and its `Sync Complete` modal mu
 **Expected:** the log shows `Syncing scripts`, then, when the sync times out (about 10 s), `Sending panic stop` ahead of both `Sending script command` lines.
 
 ### 11. Other statuses
-A firmware flash running on the Server gives `Panic stop failed (423): a firmware flash is running`, and a Server-side error gives `Panic stop failed (500): the Server hit an internal error`. Any other non-2xx status shows `Panic stop failed (<status>)` with no reason. These are hard to provoke on demand; check them when the situation arises.
+A firmware flash running on the Server gives `Panic stop failed (423): a firmware flash is running`, and a Server-side error gives `Panic stop failed (500): the Server hit an internal error`. Any other non-2xx status shows `Panic stop failed (<status>)` with no reason. Clear Panic shows the same texts, starting `Clear panic failed`. These are hard to provoke on demand; check them when the situation arises.
+
+## Clear Panic and the panic state (T-006)
+
+### 12. Clear panic from the Screen
+1. Press Panic Stop, and dismiss the `Panic stop sent` modal. It covers the whole screen, button included (project B).
+2. Tap the button, which now reads `clear panic`.
+
+**Expected:**
+- After step 1: within about 1 s of the press, the button reads `clear panic`, in blue (`0x2A5A97`, the web remote's), with the label inside the button.
+- After step 2: the modal reads `Panic cleared`, and the button returns to `panic stop`, red.
+- The log has `Sending clear panic`, then `URL: http://<server>/api/panicClear, STATUS: 200`, then `Server panic state: clear`. `/api/panicState` prints `{"inPanicStop":false}`.
+
+### 13. Panic and clear from the web UI
+1. Panic from the web UI's mobile remote (hold Stop All). Wait, watching the Screen.
+2. Clear it from the web UI (hold Clear Panic). Wait.
+
+**Expected:** within 5 s of each, the Screen's button turns into `clear panic`, then back to `panic stop`, with no modal. The log shows `Server panic state: panicked`, then `clear`.
+
+### 14. A script button while panicked
+1. Panic (from the Screen or the web UI) and wait for `clear panic`. Press a script button.
+
+**Expected:** the modal reads `Panic stop is active, clear it first`. The log has `Script <id> refused: panic stop is active` and no `Sending script command`, and the Server logs no `/remotecontrol`. Clear panic afterwards.
+
+## Clear Panic edge cases
+
+### 15. Repeated taps collapse
+1. Set an unreachable Server IP, as in case 2, step 1.
+2. Tap a script button, then Panic Stop three times quickly.
+3. Wait for the requests to time out. Restore the Server IP and the router setting.
+
+**Expected:** one `Sending panic stop`, after the script's request fails, and one `Failed to send panic stop command` modal. Taps that land while a panic wake-up is queued change what it sends but queue nothing: the last tap wins.
+
+### 16. The Server stopped for a minute
+1. With WiFi up, stop the Server for one minute. (In production, stop the API behind nginx.) Watch the log.
+2. During that minute, press Panic Stop once.
+3. Start the Server again.
+
+**Expected:**
+- No modal appears from the state checks.
+- The log has at most one `Panic state check failed` per 5 s, no `Failed to send message to UI update queue` and no `Wifi Task Stack HWM`.
+- Panic Stop's failure modal appears within about 2 s of the press: `Failed to send panic stop command`, or `Panic stop failed (502)` behind nginx.
+- After the restart, checks succeed silently, and the button shows the Server's state (a restarted Server isn't panicked).
+
+### 17. WiFi dropped and reconnected while panicked
+1. Panic, and wait for `clear panic`.
+2. Drop the Screen's WiFi: turn the access point off and wait for the red indicator.
+3. Clear panic from the web UI, if it can still reach the Server. Otherwise leave it set.
+4. Bring the WiFi back. If the indicator stays red, press Connect in Settings: WiFi reconnect gives up after five tries (project A).
+
+**Expected:** within about 1 s of the indicator turning green, the button shows the Server's state: `panic stop` if step 3 cleared it, `clear panic` if not. While the WiFi is down, tapping the button shows `Not connected to wifi`. Rebooting the Screen while panicked shows the same thing: the button reads `panic stop` at boot, and `clear panic` within about 1 s of WiFi connecting.
