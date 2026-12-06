@@ -71,8 +71,8 @@ AstrOs.Server latches panic. While `inPanicStop` is set, it silently drops every
   - No modal appears.
   - The log shows at most one failed panic-state check per 5 s, and no queue-send failures.
   - Panic Stop still shows its failure modal within about 2 s of the press.
-- [ ] **Bench, WiFi dropped and reconnected while panicked,** with panic cleared on the Server during the drop: the button shows the Server's state within about 1 s of reconnecting (QA case 17).
-- [ ] `wifiTask` never logs `Wifi Task Stack HWM` during the bench.
+- [x] **Bench, WiFi dropped and reconnected while panicked,** with panic cleared on the Server during the drop: the button shows the Server's state within about 1 s of reconnecting (QA case 17).
+- [x] `wifiTask` never logs `Wifi Task Stack HWM` during the bench.
 - [x] `.docs/qa/panic-stop.md` is extended.
 
 ## Out of scope
@@ -111,7 +111,7 @@ AstrOs.Server latches panic. While `inPanicStop` is set, it silently drops every
 - [x] Build, `git status --porcelain`, clang-format
 - [x] Docs: `.docs/qa/panic-stop.md` (cases 12–17; cases 1–4, 8 and 11 updated), `CLAUDE.md`, README
 - [x] Final review (fresh reviewer) and its fixes
-- [ ] Bench (Jeff): the acceptance cases, with a Server running T-031
+- [x] Bench (Jeff): the acceptance cases, with a Server running T-031
 
 **Rulings:**
 - Clear Panic's color is `0x2A5A97`, the web remote's (`AstrosMobileRemote.vue`, `.astros-mobile-remote__panic--clear`). White on it is about 7:1, against 6.5:1 on the red. Cost if wrong: a color change.
@@ -207,3 +207,13 @@ AstrOs.Server latches panic. While `inPanicStop` is set, it silently drops every
 - **Ruling:** read case 16's "at most one failed check per 5 s" as counting the poll.
   - The extra failure at 448.6 s is the check after the panic, which Task step 2 runs whatever the outcome. `panic-stop.md` case 16 now says so.
   - Cost if wrong: one more W line per tap during an outage.
+- **Case 17, WiFi dropped while panicked:** passed. Only the Screen dropped, by the wrong-password method.
+  - Panic: wake-up at 735.435 s, `panicked` at 735.975 s.
+  - Wrong password at 757.1 s: the intentional disconnect sent `WIFI_DISCONNECTED` at once, then five reconnect tries failed. No state check ran or failed while WiFi was down.
+  - A tap while down at 773.8 s showed `Not connected to wifi`. The tap handler checks for WiFi before using the slot, so nothing was queued.
+  - Panic cleared from the web UI during the drop.
+  - Right password: `WIFI_CONNECTED` at 822.525 s, then `Server panic state: clear` at 822.745 s (0.22 s).
+  - Step 5, panic then clear: 854.005 → 854.045 s and 856.095 → 856.405 s. **The serial log has no reboot between them**, and the whole bench log has only the two SD-test boots. Asked to rerun the reboot step, Jeff said "pass it"; the log shows nothing after 865 s. **So the reboot-while-panicked step is recorded as passed on Jeff's word, with no log evidence.**
+  - The code path it exercises, the check on `WIFI_CONNECTED`, is the one that step 4 timed at 0.22 s.
+- **Across the bench:** no `Wifi Task Stack HWM`, no `assert failed`, no `Failed to send message to UI update queue`. The Server ended unlatched (`{"inPanicStop":false}`).
+- **Seen in passing (Backlog):** `sendNotConnectedMessage` (`main.cpp`) `memcpy`s 24 bytes from the 22-byte literal `"Not connected to wifi"`. It's an out-of-bounds read that predates T-006; `sendModalMessage` would fix it.
