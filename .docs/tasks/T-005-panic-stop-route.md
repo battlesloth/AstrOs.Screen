@@ -6,7 +6,7 @@
 
 ## Context
 
-On the 2026-12-05 bench, Panic Stop got a 404. The firmware sends `GET /api/remotecontrol?id=panic`, but AstrOs.Server dropped that in v0.2.0 (`b59cac87`) for `POST /panicStop`. Jeff's ruling: the Server is correct and the Screen is out of date.
+On the 2026-12-05 bench, Panic Stop got a 404. The firmware sends `GET /api/remotecontrol?id=panic`, but AstrOs.Server dropped that in `b59cac87` (2026-04-08) for `POST /panicStop`. Jeff's ruling: the Server is correct and the Screen is out of date.
 - Design: `.docs/specs/20261205-1908-panic-stop-and-clear-design.md`.
 - Project: `PLAN.md` § Panic Stop and Clear Panic.
 - This task makes Panic Stop work again. T-006 adds Clear Panic.
@@ -19,10 +19,14 @@ On the 2026-12-05 bench, Panic Stop got a 404. The firmware sends `GET /api/remo
 - **Its responses:**
   - 200 `{"message":"success"}`;
   - 401 wrong API key, or a Server without T-031;
-  - 404 a Server older than v0.2.0;
-  - 423 a firmware flash is running;
+  - 404 a Server from before `b59cac87` (2026-04-08), which has no such route;
+  - 423 a firmware flash is running (the Server blocks panic during a flash on purpose: its frame would corrupt the transfer);
   - 500 an internal error on the Server;
-  - 503 the Server's serial link is down (`Serial services unavailable`), or its database is incompatible.
+  - 503, for one of two reasons:
+    - the database is newer than the Server supports (`Database version is newer than this server supports`), which blocks every route, panic included;
+    - the Server skipped serial setup at startup (`Serial services unavailable`; `NODE_ENV=test` or `skipSerialSetup`).
+  - A serial device that is missing or fails after startup gives no error: the Server still answers 200, though nothing reaches the droid.
+- _Amended 2026-12-06, on Jeff's ruling to match reality: the 404 cutoff (no Server release tag contains `b59cac87`; its tags `v0.1.0`–`v.0.3.0` are from 2023) and the 503 causes, checked against AstrOs.Server's `api_server.ts` and `guard/write_guard.ts`. It first said "older than v0.2.0" and "the serial link is down"._
 - **Unchanged:** `GET /api/remotecontrolsync`, `GET /api/remotecontrol?id=<command>`, and `x-token` on every request.
 - **Also pinned:** NVS layouts, the partition table, release artifact names, the LVGL lock rule, and `main/ui/` (generated; not edited).
 
@@ -116,6 +120,7 @@ On the 2026-12-05 bench, Panic Stop got a 404. The firmware sends `GET /api/remo
 - Final: fixed the "v0.2.0" label in this branch's docs (`CLAUDE.md`, QA case 6, this checklist). Re-graded from Minor to Important by effect: case 6 told a tester to expect the wrong status. `b59cac87` (2026-04-08) is in none of the Server's tags (`v0.1.0`, `v0.2.0`, `v.0.3.0`, all 2023); its `package.json` said `1.0.0-dev.3`. The cutoffs are now stated by commit.
 - Final: Ruling: the "Bench, queue order" acceptance check runs by QA case 2's method, because the literal method can't fail. The evidence (log order) is unchanged. Cost if wrong: none.
 - Final: Ruling: the Contract's "404 a Server older than v0.2.0" and "503 the Server's serial link is down" wording is wrong in the same two ways, and so is the spec. It stays unchanged here (the Contract is pinned); raised with Jeff.
+  - Jeff ruled 2026-12-06: update the Contract to match reality. Done in the Contract (see its amendment note) and the spec. Re-checking the Server source also showed the 503 has a second message: an incompatible database is refused by the Server's write guard before the serial guard is reached. Read-only mode doesn't block panic (it's allowlisted); a flash does (423).
 - Final: minor (deferred): a Panic press is dropped with no log or modal when `wifiQueue` stays full for 500 ms (`main.cpp`, `onPanicStop`). Rare: 10 items must queue behind a slow request. Backlog.
 - Final: minor (deferred): "with no `?id=panic`" (acceptance line, QA case 1) checks nothing, since `esp_http_client_get_url` never prints the query. The path is what tells old firmware from new.
 - Final: minor (deferred): QA case 4 could warn that ESP-IDF logs "This request requires authentication, but does not provide header information for that" on the 401.

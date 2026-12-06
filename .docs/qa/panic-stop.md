@@ -54,7 +54,7 @@ Against a responsive Server this can't fail: each request finishes before the ne
 **Expected:** a Server from `b59cac87` (2026-04-08, when `POST /panicStop` arrived) up to T-031 gives `Panic stop failed (401): check the API key, or update AstrOs.Server`. An older Server has no such route and gives `Panic stop failed (404): update AstrOs.Server`. (The Server's release tags, `v0.1.0`–`v.0.3.0`, are from 2023 and predate both.)
 
 ### 7. The Server's serial services are unavailable
-The Server answers 503 only when it skipped serial setup at startup: started with `NODE_ENV=test` (its log says `Skipping serial port setup`), or with a database newer than it supports. An unplugged or failed serial device doesn't do it: the Server still answers 200, so the Screen shows `Panic stop sent` though nothing reached the droid. That's Server behavior; the Screen can't tell.
+The Server answers 503 for two reasons only: it skipped serial setup at startup (started with `NODE_ENV=test`; its log says `Skipping serial port setup`), or its database is newer than it supports (which blocks every route). An unplugged or failed serial device doesn't do it: the Server still answers 200, so the Screen shows `Panic stop sent` though nothing reached the droid. That's Server behavior; the Screen can't tell.
 1. Start a development Server with `NODE_ENV=test`. Press Panic Stop.
 
 **Expected:** `Panic stop failed (503): check the Server (serial link or database)`. If such a Server isn't practical, leave this case to case 11.

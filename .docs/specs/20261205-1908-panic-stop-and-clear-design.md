@@ -1,12 +1,12 @@
 # AstrOs.Screen: Panic Stop and Clear Panic, caught up with AstrOs.Server (design)
 
-Status: approved by Jeff · 2026-12-05
+Status: approved by Jeff · 2026-12-05 · amended 2026-12-06 to match the Server's source (Jeff's ruling): the route's cutoff is commit `b59cac87`, not v0.2.0, and the 503 causes
 
 ## Intent and why
 
-On the 2026-12-05 bench, the Screen's Panic Stop got a 404. AstrOs.Server `b59cac87` (2026-04-08, released in v0.2.0) moved panic stop to its own route, `POST /panicStop`, and dropped the `id=panic` case from `GET /remotecontrol`. That route now treats any id starting with `p` as a playlist. **Jeff's ruling: the Server is correct; the Screen is out of date.**
+On the 2026-12-05 bench, the Screen's Panic Stop got a 404. AstrOs.Server `b59cac87` (2026-04-08; no release tag contains it, since the Server's tags `v0.1.0`–`v.0.3.0` are from 2023) moved panic stop to its own route, `POST /panicStop`, and dropped the `id=panic` case from `GET /remotecontrol`. That route now treats any id starting with `p` as a playlist. **Jeff's ruling: the Server is correct; the Screen is out of date.**
 
-Panic Stop is the Screen's safety control, and it has been broken against every Server since v0.2.0. Fixing the route isn't enough on its own:
+Panic Stop is the Screen's safety control, and it has been broken against every Server since `b59cac87`. Fixing the route isn't enough on its own:
 - The Server **latches** panic. While `inPanicStop` is set, it silently drops every new script or playlist, still answering 200, until `POST /panicClear`.
 - The web mobile remote handles this by turning its Panic button into Clear Panic. A Screen that can only panic would leave its own buttons dead until someone cleared panic from the web UI.
 
@@ -20,7 +20,7 @@ Panic Stop is the Screen's safety control, and it has been broken against every 
 
 - A WebSocket client on the Screen. It polls instead.
 - A hold gesture. The web remote uses a 600 ms hold; project B may revisit this.
-- Falling back to the pre-v0.2.0 request.
+- Falling back to the pre-`b59cac87` request.
 - Writing down the whole Screen↔Server contract (`PLAN.md` Backlog, likely project A).
 
 ## Anti-goals
@@ -53,7 +53,7 @@ Panic Stop is the Screen's safety control, and it has been broken against every 
 - `POST /api/panicStop` and `POST /api/panicClear` accept either a valid JWT (`Authorization: Bearer …`) or the API key in `x-token`. Every other route keeps its current auth.
 - Unchanged:
   - Requests have no body. Success is `200 {"message":"success"}`.
-  - `/panicStop`'s serial guard still returns 503 (`Serial services unavailable`) when the serial link is down, and 500 on an internal error.
+  - `/panicStop`'s serial guard still returns 503 (`Serial services unavailable`) when serial setup was skipped at startup, and 500 on an internal error. A serial device that fails after startup doesn't trip it: panic still answers 200.
   - Both routes stay allowed in read-only mode and blocked while a firmware flash runs.
   - A request carrying neither credential is still refused with 401.
 - `GET /api/panicState` is unchanged: unauthenticated, `{"inPanicStop": <bool>}`.
@@ -67,10 +67,10 @@ The two Screen tasks were split while planning (2026-12-05) so that each can be 
 - **Fix the freed `host` pointer in every request.** `getDestination()` returns a `std::string` by value, so the `.c_str()` stored in `esp_http_client_config_t.host` dangles before `esp_http_client_init` reads it. New requests must not copy this. It may bear on project A, the intermittent connection.
 - **Errors** show in the existing modal with the HTTP status:
   - 401: wrong API key, or a Server without T-031;
-  - 404: a Server older than v0.2.0;
+  - 404: a Server from before `b59cac87` (2026-04-08);
   - 423: a firmware flash is running;
   - 500: an internal error on the Server;
-  - 503: the Server's serial link is down (`/panicStop` only), or its database is incompatible, which blocks even panic.
+  - 503: the Server's database is incompatible, which blocks even panic; or (`/panicStop` only) the Server skipped serial setup at startup. A serial device that fails after startup gives no error: panic answers 200.
 
 ### Screen T-006: Clear Panic
 
@@ -84,7 +84,7 @@ The two Screen tasks were split while planning (2026-12-05) so that each can be 
 ### Compatibility
 
 - **New Screen, Server without T-031:** Panic gets a 401, shown in the modal. The Screen's release notes name the minimum Server version. There's no fallback to the old request.
-- **Screens not updated:** stay broken against v0.2.0 and later until reflashed over USB.
+- **Screens not updated:** stay broken against any Server from `b59cac87` on until reflashed over USB.
 
 ## Left to the builder
 
