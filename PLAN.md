@@ -4,11 +4,11 @@ Workflow rules: `CLAUDE.md` (Workflow section). Rationale and templates: `.docs/
 
 ## Status
 
-Active:  Release pipeline (C): T-001, T-002 and T-003 done. T-004 benched 2026-12-05 and held on purpose (Next)
-Now:     Jeff: close PR #2 without merging (a throwaway; its last commit breaks the build on purpose) and delete `ci/T-003-github-check`. Then the work in Next
-Next:    Panic Stop and Clear Panic (AstrOs.Server T-031, then T-005 and T-006; Jeff reviews the task files first) and project A's WiFi fixes (seam discovery first; findings in § Planned projects), maybe B (UI speed). The first `develop` → `main` merge, which publishes `v1.0.0-RC.1` and closes T-004, waits until those land (Jeff, 2026-12-05). Jeff also rules on the release guards (Backlog)
+Active:  Panic Stop and Clear Panic: AstrOs.Server T-031 merged (its PR #151). T-005 implemented and reviewed on `feature/T-005-panic-stop-route`; open until Jeff's bench and PR. Release pipeline (C): T-001–T-003 done; T-004 held on purpose (Next)
+Now:     Jeff: push `feature/T-005-panic-stop-route` and bench it with a Server running T-031 (`.docs/qa/panic-stop.md` cases 1–5; case 2 needs an unreachable server IP), then open the PR. Also rule on the spec and T-005 Contract corrections (§ Panic Stop and Clear Panic). PR #2 is closed; `ci/T-003-github-check` still exists on GitHub and locally
+Next:    T-006 (Clear Panic), and project A's WiFi fixes (seam discovery first; findings in § Planned projects), maybe B (UI speed). The first `develop` → `main` merge, which publishes `v1.0.0-RC.1` and closes T-004, waits until those land (Jeff, 2026-12-05). Jeff also rules on the release guards (Backlog)
 Blocked: none (`develop` is pushed and protected like AstrOs.ESP's)
-Last:    2026-12-05: T-003 done on GitHub (PR #2: green, then red on a bad commit). Earlier: project A investigated by reading the code (WiFi's reconnect budget runs out and never refills), T-004 bench, the GT911 boot-loop fix
+Last:    2026-12-06: T-005 implemented: `POST /api/panicStop`, panic to the front of the queue, status-naming modals, the freed `host` pointer fixed; built, and a fresh review found no code issues (QA plan fixed). Earlier: T-003 done on GitHub (PR #2), project A investigated
 
 ## Release pipeline (C)
 
@@ -38,9 +38,11 @@ Spec: `.docs/specs/20261205-1114-workflow-and-release-pipeline-design.md` (appro
 
 Spec: `.docs/specs/20261205-1908-panic-stop-and-clear-design.md` (approved 2026-12-05). The Screen catches up with AstrOs.Server v0.2.0's panic routes: Jeff's ruling, the Server is correct. Order: AstrOs.Server T-031 → T-005 → T-006. Each Screen bench needs a Server running T-031.
 
-- [ ] **AstrOs.Server T-031**: accept the API key (`x-token`) on `/panicStop` and `/panicClear` (in that repo: `.docs/tasks/T-031-panic-routes-accept-api-key.md`, branch `docs/T-031-panic-routes-accept-api-key` off its `develop`)
-- [ ] **T-005**: Send Panic Stop to the Server's `POST /api/panicStop` (`.docs/tasks/T-005-panic-stop-route.md`, branch `feature/T-005-panic-stop-route`). Also fixes the freed `host` pointer in every request, which may bear on project A
+- [x] **AstrOs.Server T-031**: accept the API key (`x-token`) on `/panicStop` and `/panicClear` (in that repo: `.docs/tasks/T-031-panic-routes-accept-api-key.md`): merged into its `develop` (PR #151). No Server tag includes it yet
+- [ ] **T-005**: Send Panic Stop to the Server's `POST /api/panicStop` (`.docs/tasks/T-005-panic-stop-route.md`, branch `feature/T-005-panic-stop-route`). Also fixes the freed `host` pointer in every request, which may bear on project A. Implemented 2026-12-06 and reviewed; open until Jeff's bench and PR
+  - **Jeff to rule (raised by the final review):** the spec and T-005's pinned Contract are wrong in two places. (1) "v0.2.0": `b59cac87` (2026-04-08), which added `POST /panicStop`, is in none of the Server's tags (`v0.1.0`–`v.0.3.0`, all 2023). (2) "503: the serial link is down": the Server answers 503 only when serial setup was skipped at startup; an unplugged device still gets 200. The branch's own docs already state both correctly
 - [ ] **T-006**: Clear panic from the Screen, like the web remote (`.docs/tasks/T-006-clear-panic.md`, branch `feature/T-006-clear-panic`): after T-005
+  - From T-005's review: two front-sends run in reverse order, so Clear then Panic pressed behind a busy request would run Panic first and end cleared. T-006 must prevent or accept that. Also copy T-005's shape: decide the modal once, from `perform`'s result
 
 ## Planned projects (not yet decomposed; rolling wave)
 
@@ -86,7 +88,12 @@ Jeff's list (2026-12-05), not necessarily in this order. Each gets a seam-discov
 - **GT911 pin:** `esp_lcd_touch_gt911 ~1.1.3` and `esp_lcd_touch ~1.1.2` stay until `components/WZ8048C050` moves from the legacy I2C driver to `driver/i2c_master.h` (the boot log already warns). Fits B or E; needs a bench check.
 - **StorageManager logs wrong things (E):** the SD card's capacity logs as 59 MB for a 30 GB card, and "No write access to /sdcard: errno 22" is logged although the write test that follows passes.
 - **A sync over 2 KB is cut off (A or E):** `MAX_HTTP_OUTPUT_BUFFER` is 2048 in `astros_http_client.cpp`. A longer response is truncated and saved to the SD card, and the Screen still says "Sync Complete". It may account for some "sync doesn't work" reports.
-- **API key logged in full:** three INFO lines in `main/httpclient/astros_http_client.cpp` (38, 41, 65). Fits A or E.
+- **API key logged in full:** three INFO lines in `main/httpclient/astros_http_client.cpp`, two in `SetApiKey` and one at the start of `SendSyncRequest`. Fits A or E.
+- **Panic dropped silently when `wifiQueue` is full** (T-005 review): if `xQueueSendToFront` times out after 500 ms, `onPanicStop` frees the message with no log or modal. Rare (10 items queued behind a slow request), but it's the safety control. Fits A or E.
+- **Every response's modal covers Panic Stop** (T-005 review): `Script sent` and the others fill the screen (800×480), so stopping right after a script press takes two taps. Fits B or T-006.
+- **Double modals:** `httpSyncHandler` and `httpScriptHandler` post on `HTTP_EVENT_DISCONNECTED`, which can fire twice for one request, and the senders post again on a transport error. Fits A or E (T-005 decides its modal once, in `SendPanicStop`).
+- **`sendToUiQueue` takes `char *`,** so every string literal passed to it warns (`-Wwrite-strings`). `const char *` would clear them. Fits E.
+- **For AstrOs.Server, not here** (T-005 review): `/panicStop` answers 200 after the serial link drops (only a skipped serial setup gives 503), so the Screen shows `Panic stop sent` though nothing reached the droid. Jeff to carry it to AstrOs.Server's backlog.
 - **Write down the Screen↔Server HTTP contract as a spec:** `GET /api/remotecontrolsync`, `GET /api/remotecontrol?id=…`, the `x-token` header (the panic route had already drifted: § Panic Stop and Clear Panic). A design-and-pin task, coordinated with AstrOs.Server's `PLAN.md`; likely A's first task.
 - **A host test target for pure firmware logic,** once B or E carves some out (script JSON parsing is a candidate).
 - **A VS Code dev container** on the same `espressif/idf:v5.2.2` image (design: deferred, not rejected).
