@@ -4,11 +4,11 @@ Workflow rules: `CLAUDE.md` (Workflow section). Rationale and templates: `.docs/
 
 ## Status
 
-Active:  Release pipeline (C): T-001 and T-002 done (benched 2026-12-05, with the GT911 fix). T-003 open until PR validation runs green on GitHub. T-004 benched 2026-12-05 and held on purpose (Next)
-Now:     T-003's GitHub check: a throwaway PR into `develop` runs PR validation (none has run yet; `develop` is pushed at `9b39291`, GT911 fix included). Green with `1.0.0-dev.N` (not `-dev.0`) in the build log, then a bad commit turns `format` and `build` red
+Active:  Release pipeline (C): T-001, T-002 and T-003 done. T-004 benched 2026-12-05 and held on purpose (Next)
+Now:     Jeff: close PR #2 without merging (a throwaway; its last commit breaks the build on purpose) and delete `ci/T-003-github-check`. Then the work in Next
 Next:    Panic Stop and Clear Panic (AstrOs.Server T-031, then T-005 and T-006; Jeff reviews the task files first) and project A's WiFi fixes (seam discovery first; findings in § Planned projects), maybe B (UI speed). The first `develop` → `main` merge, which publishes `v1.0.0-RC.1` and closes T-004, waits until those land (Jeff, 2026-12-05). Jeff also rules on the release guards (Backlog)
 Blocked: none (`develop` is pushed and protected like AstrOs.ESP's)
-Last:    2026-12-05: project A investigated by reading the code, no code change: WiFi's reconnect budget runs out and never refills. Earlier: T-004 bench (the packaged `-flash.bin` boots blank at `0x0`), the GT911 boot-loop fix, and Panic Stop's 404 designed into T-031/T-005/T-006
+Last:    2026-12-05: T-003 done on GitHub (PR #2: green, then red on a bad commit). Earlier: project A investigated by reading the code (WiFi's reconnect budget runs out and never refills), T-004 bench, the GT911 boot-loop fix
 
 ## Release pipeline (C)
 
@@ -31,7 +31,7 @@ Spec: `.docs/specs/20261205-1114-workflow-and-release-pipeline-design.md` (appro
 
 - [x] **T-001**: Build the firmware locally in a pinned ESP-IDF container (`.docs/tasks/completed/T-001-container-build.md`, branch `feature/T-001-container-build`): done 2026-12-05. The bench found a GT911 boot loop, fixed on `fix/T-001-gt911-pin`
 - [x] **T-002**: Version builds from `VERSION` and git (`.docs/tasks/completed/T-002-versioning.md`, branch `feature/T-002-versioning`): done 2026-12-05
-- [ ] **T-003**: Validate PRs and set the formatting baseline (`.docs/tasks/T-003-pr-validation.md`, branch `ci/T-003-pr-validation`): merged locally 2026-12-05; open until PR validation runs green on GitHub
+- [x] **T-003**: Validate PRs and set the formatting baseline (`.docs/tasks/completed/T-003-pr-validation.md`, branch `ci/T-003-pr-validation`): done 2026-12-05. On GitHub (throwaway PR #2), PR validation ran green, then red on a bad commit
 - [ ] **T-004**: Publish RC and release builds to GitHub Releases (`.docs/tasks/T-004-release-publishing.md`, branch `ci/T-004-release-publishing`): merged locally 2026-12-05; benched 2026-12-05; open until the first RC on GitHub, which waits for Panic Stop and the WiFi fixes (Jeff, 2026-12-05)
 
 ## Panic Stop and Clear Panic (catch-up with AstrOs.Server)
@@ -116,6 +116,9 @@ Jeff's list (2026-12-05), not necessarily in this order. Each gets a seam-discov
 
 ## Log
 
+- 2026-12-05: T-003 done on GitHub
+  - Throwaway PR #2 into `develop`, not merged. An empty commit ran green: `1.0.0-dev.63`, so no `-dev.0` under CI's rootful docker. One bad line in `main/main.cpp` turned `format` and `build` red; `script-tests` stayed green
+  - QA plan `pr-validation.md` cases 4–6: the throwaway-PR method, with no force push
 - 2026-12-05: Project A investigated by reading the code, no code change (§ Planned projects, A)
   - Main suspect: WiFi's reconnect budget (5 retries per session, back to back, never refilled) runs out, and nothing retries after. Bench repro written down, not yet run
   - Jeff: T-003 next; T-004's first RC waits for Panic Stop and the WiFi fixes, maybe B

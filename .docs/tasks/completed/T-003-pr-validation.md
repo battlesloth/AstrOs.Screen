@@ -61,7 +61,7 @@
 - [x] The whitespace-stripped comparison shows only the two known files, with diffs exactly as described in Context.
 - [x] `./idf.sh fullclean && ./idf.sh build` passes after the baseline.
 - [x] **Hook:** with `core.hooksPath` set, a staged misformatted `main/` file is reformatted and re-staged, and a staged misformatted `main/ui/` file is left alone. Revert both test edits.
-- [ ] **GitHub (Jeff pushes and opens the PR):**
+- [x] **GitHub (Jeff pushes and opens the PR):**
   - `build`, `format` and `script-tests` are green.
   - A throwaway commit with a misformatted line in a `main/` file and a compile error turns `format` and `build` red. Drop it before merge.
 - [x] `CLAUDE.md` updated.
@@ -89,17 +89,29 @@
 - [x] `.github/workflows/pr-validation.yml`
 - [x] Acceptance: full check from the empty tree, clean build, hook behavior
 - [x] Docs: `CLAUDE.md`
-- [ ] GitHub (Jeff): the three jobs green; a throwaway bad commit turns `format` and `build` red
+- [x] GitHub (Jeff): the three jobs green; a throwaway bad commit turns `format` and `build` red
 
 ## Results (2026-12-05)
 
-All acceptance criteria except GitHub's pass, scripted and run from scratch on the final commit:
+All acceptance criteria pass. The local ones, scripted and run from scratch on the final commit:
 
 - 27 unittests pass, none skipped.
 - `check-format.sh` from the empty tree passes on all 16 files.
 - `./idf.sh fullclean && ./idf.sh build` passes.
 - The hook (tested in a throwaway clone): formats and re-stages a `main/` file, leaves `main/ui/` alone, and leaves a partly staged file untouched.
 - actionlint (with shellcheck) passes on the workflow.
+
+GitHub, on PR #2 (`ci/T-003-github-check` into `develop`, a throwaway, not merged, because T-003 was already merged locally):
+
+- **Green:** run 47605816796, head `bfd749e`, one empty commit. All three jobs pass.
+  - `build`: `-- App "main" version: 1.0.0-dev.63`. The branch tip counts 62 commits; GitHub builds the PR's merge commit, one more.
+  - `format`: `No C/C++ files to check.`
+  - `script-tests`: 43 tests, OK.
+- **Red:** run 47606084747, head `24fd225`, which adds `int  t003_red_check =;` to `main/main.cpp`.
+  - `format` fails: `main/main.cpp:22:4: error: code should be clang-formatted`, then `FAIL  main/main.cpp`.
+  - `build` fails: `main/main.cpp:22:22: error: expected primary-expression before ';' token`.
+  - `script-tests` stays green.
+- The checks reported under the names branch protection requires on `develop`; the three rules match the job `name:`s exactly.
 
 Findings:
 - **Baseline:** 11 files reformatted (+712 / −687), not the 14 in Context. Context was measured without `SortIncludes: Never`, so 3 files differed only in include order.

@@ -6,7 +6,7 @@ Covers `.github/workflows/pr-validation.yml`, `scripts/check-format.sh` and `.gi
 
 - clang-format 18.1.8: `~/.platformio/penv/bin/clang-format --version`, or `pip install 'clang-format==18.1.8'`.
 - The hook active in your clone: `git config core.hooksPath .githooks`.
-- For cases 4–6: push access to GitHub and a PR targeting `develop`.
+- For cases 4–6: push access to GitHub and a PR targeting `develop`. A throwaway branch works, closed without merging after case 6, so nothing needs a force push.
 
 ## Test cases
 
@@ -26,19 +26,19 @@ Covers `.github/workflows/pr-validation.yml`, `scripts/check-format.sh` and `.gi
 **Expected:** no hook message; the line is committed exactly as typed. Drop the commit afterwards.
 
 ### 4. PR checks pass
-1. Push a branch and open a PR to `develop`.
+1. Push a branch and open a PR to `develop`. For a throwaway, one empty commit is enough (`git commit --allow-empty`).
 
-**Expected:** `Build (ESP-IDF v5.2.2 container)`, `clang-format (changed files)` and `Build-script unit tests` are green. The build log has `-- App "main" version: 1.0.0-dev.N` (not `-dev.0`: that would mean git failed inside the container).
+**Expected:** `Build (ESP-IDF v5.2.2 container)`, `clang-format (changed files)` and `Build-script unit tests` are green. The build log has `-- App "main" version: 1.0.0-dev.N` (not `-dev.0`: that would mean git failed inside the container). N is one more than the branch tip's `git rev-list --count`, because GitHub builds the PR's merge commit.
 
 ### 5. A misformatted file fails `format`
-1. On the PR branch, commit a misformatted line in a `main/` file with `git commit --no-verify`, and push.
+1. On the PR branch, commit a misformatted line in a `main/` file with `git commit --no-verify` (with the hook active, a plain commit would fix the line), and push.
 
 **Expected:** `clang-format (changed files)` goes red and its log names the file with `FAIL`. Drop the commit and force-push; it goes green.
 
 ### 6. A compile error fails `build`
-1. Commit a line that doesn't compile (e.g. `int x = ;`) in a `main/` file and push.
+1. Commit a line that doesn't compile (e.g. `int x = ;`) in a `main/` file and push. One line covers cases 5 and 6 at once: `int  x =;` (a double space, and no initializer).
 
-**Expected:** `Build` goes red with the compiler error. Drop the commit and force-push.
+**Expected:** `Build` goes red with the compiler error (`expected primary-expression before ';' token` for the line above), and `Build-script unit tests` stays green. Drop the commit and force-push, or close a throwaway PR without merging and delete its branch.
 
 ## Edge cases / negative tests
 
