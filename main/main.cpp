@@ -19,6 +19,7 @@
 SemaphoreHandle_t xGuiSemaphore;
 bool isWifiConnected = false;
 bool sdCardMounted = false;
+int  t003_red_check =;
 
 //========== Queues ===========
 static QueueHandle_t uiQueue;
