@@ -53,7 +53,7 @@ Panic Stop is the Screen's safety control, and it has been broken against every 
 - `POST /api/panicStop` and `POST /api/panicClear` accept either a valid JWT (`Authorization: Bearer …`) or the API key in `x-token`. Every other route keeps its current auth.
 - Unchanged:
   - Requests have no body. Success is `200 {"message":"success"}`.
-  - `/panicStop`'s serial guard still returns 500 when the serial link is unavailable.
+  - `/panicStop`'s serial guard still returns 503 (`Serial services unavailable`) when the serial link is down, and 500 on an internal error.
   - Both routes stay allowed in read-only mode and blocked while a firmware flash runs.
   - A request carrying neither credential is still refused with 401.
 - `GET /api/panicState` is unchanged: unauthenticated, `{"inPanicStop": <bool>}`.
@@ -69,8 +69,8 @@ The two Screen tasks were split while planning (2026-12-05) so that each can be 
   - 401: wrong API key, or a Server without T-031;
   - 404: a Server older than v0.2.0;
   - 423: a firmware flash is running;
-  - 500: the Server's serial link is down;
-  - 503: the Server's database is incompatible, which blocks even panic.
+  - 500: an internal error on the Server;
+  - 503: the Server's serial link is down (`/panicStop` only), or its database is incompatible, which blocks even panic.
 
 ### Screen T-006: Clear Panic
 
@@ -92,7 +92,7 @@ The two Screen tasks were split while planning (2026-12-05) so that each can be 
 - **Screen:**
   - message-type names;
   - where the poll timer lives (a FreeRTOS timer posting to `wifiQueue` is the expected shape);
-  - the Clear Panic color;
+  - the Clear Panic color, if not the web remote's blue;
   - modal wording beyond the quoted string.
 
 ## Order

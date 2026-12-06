@@ -44,7 +44,7 @@ AstrOs.Server latches panic. While `inPanicStop` is set, it silently drops every
    - `WIFI_CONNECTED` also posts one check at once.
 4. **UI** (`uiUpdateTask`, `PANIC_STATE`):
    - It sets `bool isPanicked`. Under `xGuiSemaphore`, it switches `ui_mainscreen_lblpanicstop` between `clear panic` and `panic stop` (the generated text, restored exactly), and `ui_mainscreen_btnpanicstop`'s background between a Clear Panic color and `0xB81C1C`.
-   - The builder picks the Clear Panic color: not red, readable under the white label.
+   - Clear Panic is blue, matching the web remote's (AstrOs.Server `.docs/qa/panic-state.md`); the builder picks the shade, readable under the white label.
 5. **Presses:**
    - `onPanicStop` posts `PANIC_CLEAR` when `isPanicked` and `PANIC_STOP` otherwise, both to the front of the queue. Both are taps.
    - `sendScriptToQueue` shows the modal `Panic stop is active, clear it first` instead of sending while `isPanicked`.

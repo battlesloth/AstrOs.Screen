@@ -21,8 +21,8 @@ On the 2026-12-05 bench, Panic Stop got a 404. The firmware sends `GET /api/remo
   - 401 wrong API key, or a Server without T-031;
   - 404 a Server older than v0.2.0;
   - 423 a firmware flash is running;
-  - 500 the Server's serial link is down;
-  - 503 the Server's database is incompatible.
+  - 500 an internal error on the Server;
+  - 503 the Server's serial link is down (`Serial services unavailable`), or its database is incompatible.
 - **Unchanged:** `GET /api/remotecontrolsync`, `GET /api/remotecontrol?id=<command>`, and `x-token` on every request.
 - **Also pinned:** NVS layouts, the partition table, release artifact names, the LVGL lock rule, and `main/ui/` (generated; not edited).
 
@@ -36,8 +36,8 @@ On the 2026-12-05 bench, Panic Stop got a 404. The firmware sends `GET /api/remo
    - 401: `: check the API key, or update AstrOs.Server`
    - 404: `: update AstrOs.Server`
    - 423: `: a firmware flash is running`
-   - 500: `: the Server's serial link is down`
-   - 503: `: the Server's database needs attention`
+   - 500: `: the Server hit an internal error`
+   - 503: `: check the Server (serial link or database)`
    - any other status: no suffix
 3. **Panic jumps the queue:** `onPanicStop` (`main/main.cpp`) posts `PANIC_STOP` with `xQueueSendToFront` instead of `xQueueSend`. The 500 ms send timeout and the free-on-failure stay.
 4. **Fix the freed `host` pointer** in `SendSyncRequest`, `SendScriptCommand` and `SendPanicStop`:
