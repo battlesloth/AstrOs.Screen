@@ -217,3 +217,8 @@ AstrOs.Server latches panic. While `inPanicStop` is set, it silently drops every
   - The code path it exercises, the check on `WIFI_CONNECTED`, is the one that step 4 timed at 0.22 s.
 - **Across the bench:** no `Wifi Task Stack HWM`, no `assert failed`, no `Failed to send message to UI update queue`. The Server ended unlatched (`{"inPanicStop":false}`).
 - **Seen in passing (Backlog):** `sendNotConnectedMessage` (`main.cpp`) `memcpy`s 24 bytes from the 22-byte literal `"Not connected to wifi"`. It's an out-of-bounds read that predates T-006; `sendModalMessage` would fix it.
+
+**PR review** (PR #4, Copilot, 2026-12-06): one finding, fixed.
+- **The finding:** `postPanicStateCheck` read `isWifiConnected` from the `esp_timer` task without `xGuiSemaphore`, while `uiUpdateTask` writes it under the lock. That's a data race, and T-006 introduced it: every reader before this PR was an LVGL handler, which runs under the lock.
+- **The fix:** the flag is now `std::atomic<bool>`, like `panicCheckPending`. Build and clang-format are clean, with no new warnings.
+- **Copilot's other option,** a zero-timeout take of `xGuiSemaphore` in the timer, isn't used: `lvglTask` holds the lock every 10 ms, so polls would be skipped at random.

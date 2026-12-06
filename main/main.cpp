@@ -23,7 +23,8 @@
 #define CLEAR_PANIC_COLOR 0x2A5A97 // the web remote's Clear Panic
 
 SemaphoreHandle_t xGuiSemaphore;
-bool isWifiConnected = false;
+// Atomic: the panic-state poll reads it from the esp_timer task, outside xGuiSemaphore.
+std::atomic<bool> isWifiConnected{false};
 bool sdCardMounted = false;
 // The Server's panic state as last checked. uiUpdateTask, its only writer, changes it under xGuiSemaphore, and the LVGL
 // handlers read it under the same lock.
