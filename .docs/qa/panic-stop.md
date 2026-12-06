@@ -141,9 +141,9 @@ A firmware flash running on the Server gives `Panic stop failed (423): a firmwar
 ### 17. WiFi dropped and reconnected while panicked
 The panic state must change while the Screen is off the network. If it doesn't, the button is already right when WiFi returns, and the case tests nothing.
 1. Panic, and wait for `clear panic`.
-2. Drop the Screen's WiFi: turn the access point off and wait for the red indicator next to the Panic button.
+2. Drop the Screen's WiFi: turn the access point off and wait for the red indicator next to the Panic button. If the laptop or the Server shares that access point, drop only the Screen instead. In Settings, type a wrong WiFi password and press Connect: `Connect` drops the current connection first. The Screen saves the password, so step 4 restores the right one.
 3. While it's down, clear panic on the Server. If the web UI can't reach it, run this on the Server's host: `curl -X POST -H "x-token: <API key>" http://localhost:3000/api/panicClear` (T-031 accepts the key). Check with `curl http://localhost:3000/api/panicState`.
-4. Bring the WiFi back. If the indicator stays red, press Connect in Settings: WiFi reconnect gives up after five tries (project A).
+4. Bring the WiFi back: turn the access point on, or type the right password and press Connect. If the indicator stays red, press Connect in Settings: WiFi reconnect gives up after five tries (project A).
 
 **Expected:**
 - While the WiFi is down, tapping the button shows `Not connected to wifi`.
