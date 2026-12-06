@@ -4,9 +4,12 @@
 #include <esp_tls.h>
 #include "../messaging/astros_messaging.hpp"
 #include <astros_util.h>
+#include "cJSON.h"
 
 #define MAX_HTTP_RECV_BUFFER 512
 #define MAX_HTTP_OUTPUT_BUFFER 2048
+#define PANIC_STATE_MAX_BODY 64
+#define PANIC_STATE_TIMEOUT_MS 2000
 
 static const char *TAG = "AstrOsHttpClient";
 
@@ -133,11 +136,23 @@ void AstrOsHttpClient::SendScriptCommand(std::string scriptId)
 
 void AstrOsHttpClient::SendPanicStop()
 {
+    this->sendPanicPost("/api/panicStop", "Panic stop", "Panic stop sent", "Failed to send panic stop command");
+}
+
+void AstrOsHttpClient::SendPanicClear()
+{
+    this->sendPanicPost("/api/panicClear", "Clear panic", "Panic cleared", "Failed to send clear panic command");
+}
+
+// A bodiless POST to a panic route. action names it in panicFailureMessage.
+void AstrOsHttpClient::sendPanicPost(const char *path, const char *action, const char *sentMessage,
+                                     const char *failedMessage)
+{
     std::string destination = this->getDestination();
 
     esp_http_client_config_t config = {
         .host = destination.c_str(),
-        .path = "/api/panicStop",
+        .path = path,
         .disable_auto_redirect = true,
         .event_handler = httpPanicHandler,
         .transport_type = HTTP_TRANSPORT_OVER_TCP,
@@ -146,8 +161,8 @@ void AstrOsHttpClient::SendPanicStop()
     esp_http_client_handle_t client = esp_http_client_init(&config);
     if (client == NULL)
     {
-        ESP_LOGE(TAG, "Failed to create the panic stop request");
-        sendToUiQueue(AstrOsUiMessageType::MODAL_MESSAGE, "Failed to send panic stop command");
+        ESP_LOGE(TAG, "Failed to create the %s request", path);
+        sendToUiQueue(AstrOsUiMessageType::MODAL_MESSAGE, (char *)failedMessage);
         return;
     }
 
@@ -161,16 +176,74 @@ void AstrOsHttpClient::SendPanicStop()
     // Decided here, once per press: HTTP_EVENT_DISCONNECTED can fire twice for one failed request.
     if (logError(TAG, __func__, __LINE__, err))
     {
-        sendToUiQueue(AstrOsUiMessageType::MODAL_MESSAGE, "Failed to send panic stop command");
+        sendToUiQueue(AstrOsUiMessageType::MODAL_MESSAGE, (char *)failedMessage);
     }
     else if (status >= 200 && status < 300)
     {
-        sendToUiQueue(AstrOsUiMessageType::MODAL_MESSAGE, "Panic stop sent");
+        sendToUiQueue(AstrOsUiMessageType::MODAL_MESSAGE, (char *)sentMessage);
     }
     else
     {
-        std::string message = panicFailureMessage("Panic stop", status);
+        std::string message = panicFailureMessage(action, status);
         sendToUiQueue(AstrOsUiMessageType::MODAL_MESSAGE, message.data());
+    }
+}
+
+void AstrOsHttpClient::CheckPanicState()
+{
+    std::string destination = this->getDestination();
+
+    esp_http_client_config_t config = {
+        .host = destination.c_str(),
+        .path = "/api/panicState",
+        .timeout_ms = PANIC_STATE_TIMEOUT_MS,
+        .disable_auto_redirect = true,
+        .transport_type = HTTP_TRANSPORT_OVER_TCP,
+    };
+
+    esp_http_client_handle_t client = esp_http_client_init(&config);
+    if (client == NULL)
+    {
+        ESP_LOGW(TAG, "Panic state check failed: couldn't create the request");
+        return;
+    }
+
+    esp_http_client_set_header(client, "x-token", this->apiKey.c_str());
+
+    char body[PANIC_STATE_MAX_BODY + 1] = {0};
+    int status = 0;
+    int len = -1;
+    esp_err_t err = esp_http_client_open(client, 0);
+    if (err == ESP_OK && esp_http_client_fetch_headers(client) < 0)
+    {
+        err = ESP_ERR_HTTP_FETCH_HEADER;
+    }
+    if (err == ESP_OK)
+    {
+        status = esp_http_client_get_status_code(client);
+        len = esp_http_client_read_response(client, body, PANIC_STATE_MAX_BODY);
+    }
+    esp_http_client_close(client);
+    esp_http_client_cleanup(client);
+
+    // Polled every 5 s, so success stays quiet; uiUpdateTask logs a change of state.
+    bool inPanicStop = false;
+    if (err != ESP_OK)
+    {
+        ESP_LOGW(TAG, "Panic state check failed: %s", esp_err_to_name(err));
+    }
+    else if (status != 200)
+    {
+        ESP_LOGW(TAG, "Panic state check failed: status %d", status);
+    }
+    else if (len < 0 || !parsePanicState(body, len, &inPanicStop))
+    {
+        ESP_LOGW(TAG, "Panic state check failed: unreadable response");
+    }
+    else
+    {
+        char state[2] = {inPanicStop ? '1' : '0', '\0'};
+        sendToUiQueue(AstrOsUiMessageType::PANIC_STATE, state);
     }
 }
 
@@ -198,6 +271,19 @@ std::string panicFailureMessage(const char *action, int status)
     default:
         return message;
     }
+}
+
+bool parsePanicState(const char *body, int len, bool *inPanicStop)
+{
+    cJSON *root = cJSON_ParseWithLength(body, len);
+    const cJSON *state = cJSON_GetObjectItemCaseSensitive(root, "inPanicStop");
+    bool found = cJSON_IsBool(state);
+    if (found)
+    {
+        *inPanicStop = cJSON_IsTrue(state);
+    }
+    cJSON_Delete(root);
+    return found;
 }
 
 // =======================================================================
@@ -390,7 +476,7 @@ esp_err_t httpScriptHandler(esp_http_client_event_t *evt)
     return ESP_OK;
 }
 
-// Logs only; SendPanicStop posts the modal.
+// Logs only; sendPanicPost posts the modal.
 esp_err_t httpPanicHandler(esp_http_client_event_t *evt)
 {
     if (evt->event_id == HTTP_EVENT_DISCONNECTED)

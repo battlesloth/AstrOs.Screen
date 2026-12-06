@@ -13,7 +13,8 @@ enum class AstrOsUiMessageType
     GET_WIFI_CREDS,
     MODAL_MESSAGE,
     UPDATE_BUTTON_NAMES,
-    SCRIPTS_RECEIVED
+    SCRIPTS_RECEIVED,
+    PANIC_STATE // message: "1" while the Server is panicked, "0" otherwise
 };
 
 typedef struct
@@ -31,7 +32,8 @@ enum class AstrOsWifiMessageType
     DISCONNECT,
     SYNC_SCRIPTS,
     SCRIPT_COMMAND,
-    PANIC_STOP
+    PANIC_BUTTON, // a wake-up: the action waits in main.cpp's PanicSlot
+    PANIC_STATE_CHECK
 };
 
 typedef struct

@@ -12,13 +12,26 @@
 #include "scripts/astros_script.hpp"
 #include "httpclient/astros_http_client.hpp"
 #include "utility/astros_string_util.hpp"
+#include "utility/panic_slot.hpp"
+
+#include <atomic>
 
 #define TAG "AstrOs Screen"
 #define QUEUE_LENGTH 10
+#define PANIC_STATE_POLL_US (5 * 1000 * 1000)
+#define PANIC_STOP_COLOR 0xB81C1C  // the generated button's
+#define CLEAR_PANIC_COLOR 0x2A5A97 // the web remote's Clear Panic
 
 SemaphoreHandle_t xGuiSemaphore;
 bool isWifiConnected = false;
 bool sdCardMounted = false;
+// The Server's panic state as last checked. Written by uiUpdateTask and read by the LVGL handlers, under xGuiSemaphore.
+bool isPanicked = false;
+
+//========== Panic ===========
+static PanicSlot panicSlot;
+// At most one PANIC_STATE_CHECK queued: set when posted, cleared when wifiTask takes it.
+static std::atomic<bool> panicCheckPending{false};
 
 //========== Queues ===========
 static QueueHandle_t uiQueue;
@@ -32,10 +45,13 @@ void wifiTask(void *arg);
 //========== Timers ==========
 static esp_timer_handle_t uiInitTimer;
 static esp_timer_handle_t clearLoadingScreenTimer;
+static esp_timer_handle_t panicStateTimer;
 
 //========== Methods ==========
 void uiInitCallback(void *arg);
 void clearLoadingScreenCallback(void *arg);
+void panicStateTimerCallback(void *arg);
+void postPanicStateCheck();
 void setButtonNames();
 
 extern "C"
@@ -163,6 +179,14 @@ void app_main()
 
     ESP_ERROR_CHECK(esp_timer_create(&uiInitTimerArgs, &uiInitTimer));
     ESP_ERROR_CHECK(esp_timer_start_once(uiInitTimer, 5 * 1000));
+
+    const esp_timer_create_args_t panicStateTimerArgs = {.callback = &panicStateTimerCallback,
+                                                         .arg = NULL,
+                                                         .dispatch_method = ESP_TIMER_TASK,
+                                                         .name = "panic_state_poll"};
+
+    ESP_ERROR_CHECK(esp_timer_create(&panicStateTimerArgs, &panicStateTimer));
+    ESP_ERROR_CHECK(esp_timer_start_periodic(panicStateTimer, PANIC_STATE_POLL_US));
 }
 
 //========== Callbacks ==========
@@ -200,6 +224,29 @@ void clearLoadingScreenCallback(void *arg)
     }
 }
 
+void panicStateTimerCallback(void *arg)
+{
+    postPanicStateCheck();
+}
+
+// From the poll timer and WIFI_CONNECTED, never from an LVGL handler. Doesn't block.
+void postPanicStateCheck()
+{
+    if (!isWifiConnected || panicCheckPending.exchange(true))
+    {
+        return;
+    }
+
+    astros_wifi_message_t msg;
+    msg.type = AstrOsWifiMessageType::PANIC_STATE_CHECK;
+    msg.message = nullptr;
+
+    if (xQueueSend(wifiQueue, &msg, 0) != pdTRUE)
+    {
+        panicCheckPending = false;
+    }
+}
+
 //========== Tasks ==========
 void lvglTask(void *arg)
 {
@@ -230,7 +277,10 @@ void wifiTask(void *arg)
                 ESP_LOGW(TAG, "Wifi Task Stack HWM: %d", highWaterMark);
             }
 
-            ESP_LOGI(TAG, "Received wifi message: %d", (int)msg.type);
+            if (msg.type != AstrOsWifiMessageType::PANIC_STATE_CHECK) // every 5 s
+            {
+                ESP_LOGI(TAG, "Received wifi message: %d", (int)msg.type);
+            }
             switch (msg.type)
             {
             case AstrOsWifiMessageType::SCAN_START:
@@ -275,10 +325,30 @@ void wifiTask(void *arg)
                 httpClient.SendScriptCommand(msg.message);
                 break;
             }
-            case AstrOsWifiMessageType::PANIC_STOP:
+            case AstrOsWifiMessageType::PANIC_BUTTON:
             {
-                ESP_LOGI(TAG, "Sending panic stop");
-                httpClient.SendPanicStop();
+                PanicAction action = panicSlot.Take();
+                if (action == PanicAction::STOP)
+                {
+                    ESP_LOGI(TAG, "Sending panic stop");
+                    httpClient.SendPanicStop();
+                }
+                else if (action == PanicAction::CLEAR)
+                {
+                    ESP_LOGI(TAG, "Sending clear panic");
+                    httpClient.SendPanicClear();
+                }
+                else
+                {
+                    break;
+                }
+                httpClient.CheckPanicState();
+                break;
+            }
+            case AstrOsWifiMessageType::PANIC_STATE_CHECK:
+            {
+                panicCheckPending = false;
+                httpClient.CheckPanicState();
                 break;
             }
             default:
@@ -306,7 +376,10 @@ void uiUpdateTask(void *arg)
                 ESP_LOGW(TAG, "UI Update Task Stack HWM: %d", highWaterMark);
             }
 
-            ESP_LOGI(TAG, "Received UI message: %d", (int)msg.type);
+            if (msg.type != AstrOsUiMessageType::PANIC_STATE) // every 5 s; a change is logged below
+            {
+                ESP_LOGI(TAG, "Received UI message: %d", (int)msg.type);
+            }
             switch (msg.type)
             {
             case AstrOsUiMessageType::CLEAR_LOADING_SCREEN:
@@ -379,6 +452,7 @@ void uiUpdateTask(void *arg)
                     lv_obj_set_style_bg_color(ui_mainscreen_btnwifi, lv_color_make(143, 206, 0), 0);
                     xSemaphoreGive(xGuiSemaphore);
                 }
+                postPanicStateCheck();
                 break;
             }
             case AstrOsUiMessageType::WIFI_DISCONNECTED:
@@ -414,6 +488,21 @@ void uiUpdateTask(void *arg)
             case AstrOsUiMessageType::UPDATE_BUTTON_NAMES:
             {
                 setButtonNames();
+                break;
+            }
+            case AstrOsUiMessageType::PANIC_STATE:
+            {
+                bool panicked = msg.message != nullptr && msg.message[0] == '1';
+                if (panicked != isPanicked && pdTRUE == xSemaphoreTake(xGuiSemaphore, portMAX_DELAY))
+                {
+                    isPanicked = panicked;
+                    lv_label_set_text(ui_mainscreen_lblpanicstop, panicked ? "clear panic" : "panic stop");
+                    lv_obj_set_style_bg_color(ui_mainscreen_btnpanicstop,
+                                              lv_color_hex(panicked ? CLEAR_PANIC_COLOR : PANIC_STOP_COLOR),
+                                              LV_PART_MAIN);
+                    xSemaphoreGive(xGuiSemaphore);
+                    ESP_LOGI(TAG, "Server panic state: %s", panicked ? "panicked" : "clear");
+                }
                 break;
             }
             case AstrOsUiMessageType::SCRIPTS_RECEIVED:
@@ -497,6 +586,18 @@ void sendNotConnectedMessage()
     }
 }
 
+void sendModalMessage(const char *text)
+{
+    astros_ui_message_t msg;
+    msg.type = AstrOsUiMessageType::MODAL_MESSAGE;
+    msg.message = strdup(text);
+
+    if (msg.message == nullptr || xQueueSend(uiQueue, &msg, pdMS_TO_TICKS(500)) != pdTRUE)
+    {
+        free(msg.message);
+    }
+}
+
 void sendScriptToQueue(std::string scriptId)
 {
 
@@ -508,6 +609,14 @@ void sendScriptToQueue(std::string scriptId)
 
     if (scriptId.empty() || scriptId == "0")
     {
+        return;
+    }
+
+    // The Server would answer 200 and drop it.
+    if (isPanicked)
+    {
+        ESP_LOGI(TAG, "Script %s refused: panic stop is active", scriptId.c_str());
+        sendModalMessage("Panic stop is active, clear it first");
         return;
     }
 
@@ -569,14 +678,21 @@ void onPanicStop(lv_event_t *e)
         return;
     }
 
+    // The button reads "clear panic" while isPanicked is set.
+    if (!panicSlot.Request(isPanicked ? PanicAction::CLEAR : PanicAction::STOP))
+    {
+        return; // a wake-up is already queued, and it sends this tap's action
+    }
+
     astros_wifi_message_t msg;
-    msg.type = AstrOsWifiMessageType::PANIC_STOP;
+    msg.type = AstrOsWifiMessageType::PANIC_BUTTON;
     msg.message = nullptr;
 
     // Ahead of any script commands still queued.
     if (xQueueSendToFront(wifiQueue, &msg, pdMS_TO_TICKS(500)) != pdTRUE)
     {
-        free(msg.message);
+        panicSlot.Cancel();
+        ESP_LOGE(TAG, "Panic button dropped: the wifi queue stayed full");
     }
 }
 
