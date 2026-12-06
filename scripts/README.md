@@ -10,7 +10,7 @@ python3 -m unittest discover -s scripts -p 'test_*.py' -v
 
 ## version_gen.py
 
-Resolves the firmware version from `../VERSION` and git. The root `CMakeLists.txt` runs it at configure time and sets `PROJECT_VER` from its output, which ESP-IDF embeds in the app descriptor and logs at boot (`App version:`). The rules are in `CLAUDE.md` § Release workflow, and the contract in `.docs/tasks/T-002-versioning.md` (completed tasks move to `.docs/tasks/completed/`).
+Resolves the firmware version from `../VERSION` and git. The root `CMakeLists.txt` runs it at configure time and sets `PROJECT_VER` from its output, which ESP-IDF embeds in the app descriptor and logs at boot (`App version:`). The rules are in `CLAUDE.md` § Release workflow, and the contract in `.docs/tasks/completed/T-002-versioning.md`.
 
 Run it standalone to see what a build would get:
 

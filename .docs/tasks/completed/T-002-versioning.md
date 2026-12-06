@@ -82,7 +82,7 @@
 - [x] A local tag `v1.0.0-RC.99` on HEAD, then `./idf.sh reconfigure build`, gives `project_version` `1.0.0-RC.99`. Delete the tag afterwards; it is never pushed.
 - [x] `./idf.sh exec env GIT_DIR=/nonexistent idf.py reconfigure` prints the CMake warning naming `1.0.0-dev.0`. Run `./idf.sh reconfigure` afterwards.
 - [x] Two `./idf.sh build`s in a row: the second doesn't re-run configure (no "-- Configuring done" line), so there is no reconfigure loop.
-- [ ] **Bench (Jeff):** the boot log shows `App version:      1.0.0-dev.N`.
+- [x] **Bench (Jeff):** the boot log shows `App version:      1.0.0-dev.N`.
 - [x] Docs updated.
 
 ## Out of scope
@@ -104,11 +104,11 @@
 - [x] `VERSION` and the root `CMakeLists.txt` hook-up
 - [x] Acceptance: `project_version`, commit bump, tag, git-failure warning, no reconfigure loop
 - [x] Docs: `CLAUDE.md`, `scripts/README.md`
-- [ ] Bench (Jeff): the `App version:` boot line
+- [x] Bench (Jeff, 2026-12-05): the `App version:` boot line
 
 ## Results (2026-12-05)
 
-All acceptance criteria except the bench pass, scripted and run from scratch on the final commit:
+All acceptance criteria pass. Everything but the bench was scripted and run from scratch on the final commit:
 
 - 20 unittests pass on the host (Python 3.12) and in the container (3.10).
 - `project_version` is `1.0.0-dev.30`, and the string is in `main.bin`.
@@ -123,3 +123,4 @@ Other findings:
 - **`read_base_version` lets a missing `VERSION` raise;** the CLI maps that to `0.0.0` with a warning. T-004's `next_tag.py` must fail rather than tag `v0.0.0`.
 - **Builds before this task** (`git checkout` of an older commit) get ESP-IDF's own `git describe` version, e.g. `710cd0f`, because they predate the hook.
 - `scripts/__pycache__/` is now gitignored (the tests import the module).
+- **Bench (2026-12-05):** the Screen's boot log showed `App version:      1.0.0-dev.51`, and after T-001's GT911 fix `1.0.0-dev.52`, each matching `python3 scripts/version_gen.py` for its commit. The firmware they replaced reported `e31d374-dirty`, ESP-IDF's own `git describe`.

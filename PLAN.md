@@ -4,13 +4,13 @@ Workflow rules: `CLAUDE.md` (Workflow section). Rationale and templates: `.docs/
 
 ## Status
 
-Active:  Release pipeline (C): T-001–T-004 implemented, reviewed (fresh reviewer, 0 critical) and merged into `develop` locally. Each stays open until Jeff's checks
-Now:     Jeff's checks:
-         - bench: flash + monitor, the `App version:` line, a packaged `-flash.bin` (T-001, T-002, T-004)
-         - GitHub: push `develop`, PR validation green with `1.0.0-dev.N` (not `-dev.0`) in the build log (T-003); the first `develop` → `main` merge publishes `v1.0.0-RC.1` (T-004)
-Next:    Jeff rules on the two release guards in Backlog (contract changes). Then the next project from A, B, D, E, F, in Jeff's order
-Blocked: bootstrap for Jeff: push `develop`, then set the GitHub default branch to `develop` (design §2). Bench checks need the Screen on USB
-Last:    2026-12-05: release pipeline (C) built end to end and merged locally; final-review fixes merged
+Active:  Release pipeline (C): T-001 and T-002 done (benched 2026-12-05, with the GT911 fix). T-003 and T-004 open until Jeff's checks
+Now:     Jeff: PR `fix/T-001-gt911-pin` into `develop`, before any `develop` → `main` merge (`develop` without it boot-loops the Screen and would ship as `v1.0.0-RC.1`). Then:
+         - bench: a packaged `-flash.bin` written at `0x0` (T-004); it wipes the Screen's settings
+         - GitHub: PR validation green with `1.0.0-dev.N` (not `-dev.0`) in the build log (T-003); the first `develop` → `main` merge publishes `v1.0.0-RC.1` (T-004)
+Next:    Jeff decides how the Screen authenticates to `POST /api/panicStop` (Backlog; the Screen is out of date), and rules on the two release guards (Backlog). Then the next project from A, B, D, E, F, in Jeff's order
+Blocked: none (`develop` is pushed, the default branch, and protected like AstrOs.ESP's)
+Last:    2026-12-05: T-001/T-002 bench found and fixed a GT911 boot loop; Panic Stop 404: the firmware predates AstrOs.Server v0.2.0's panic route
 
 ## Release pipeline (C)
 
@@ -31,8 +31,8 @@ Spec: `.docs/specs/20261205-1114-workflow-and-release-pipeline-design.md` (appro
 4. CI's detached-HEAD checkout, and packed refs: the right version, with no reconfigure loop on every build (T-002).
 5. A malformed release branch (`release/rel_1.0.1`, `release/rel_x`) or a `VERSION` saved with CRLF: fail fast with a clear error, never a garbage tag (T-002, T-004).
 
-- [ ] **T-001**: Build the firmware locally in a pinned ESP-IDF container (`.docs/tasks/T-001-container-build.md`, branch `feature/T-001-container-build`): merged locally 2026-12-05; open until Jeff's bench (flash + monitor)
-- [ ] **T-002**: Version builds from `VERSION` and git (`.docs/tasks/T-002-versioning.md`, branch `feature/T-002-versioning`): merged locally 2026-12-05; open until Jeff's bench (`App version:` boot line)
+- [x] **T-001**: Build the firmware locally in a pinned ESP-IDF container (`.docs/tasks/completed/T-001-container-build.md`, branch `feature/T-001-container-build`): done 2026-12-05. The bench found a GT911 boot loop, fixed on `fix/T-001-gt911-pin`
+- [x] **T-002**: Version builds from `VERSION` and git (`.docs/tasks/completed/T-002-versioning.md`, branch `feature/T-002-versioning`): done 2026-12-05
 - [ ] **T-003**: Validate PRs and set the formatting baseline (`.docs/tasks/T-003-pr-validation.md`, branch `ci/T-003-pr-validation`): merged locally 2026-12-05; open until PR validation runs green on GitHub
 - [ ] **T-004**: Publish RC and release builds to GitHub Releases (`.docs/tasks/T-004-release-publishing.md`, branch `ci/T-004-release-publishing`): merged locally 2026-12-05; open until the bench and the first RC on GitHub
 
@@ -56,8 +56,14 @@ Jeff's list (2026-12-05), not necessarily in this order. Each gets a seam-discov
 
 ## Backlog (unscheduled candidates)
 
+- **Panic Stop from the Screen gets a 404: the Screen is out of date (safety).** Jeff ruled 2026-12-05 that the Server is correct and the Screen has to catch up.
+  - AstrOs.Server `b59cac87` (2026-04-08, released in v0.2.0) moved panic stop to `POST /panicStop` and dropped `GET /remotecontrol`'s `id=panic` case. `/remotecontrol` now sends any `p…` id to `runPlaylist`, which answers "Playlist not found".
+  - The Screen moves to `POST /api/panicStop`. Open: that route accepts only the web UI's JWT, and the Screen holds only the API key (`x-token`). How the Screen authenticates there is for Jeff to decide, with AstrOs.Server's plan.
+  - Bench evidence, 2026-12-05: two presses, `STATUS: 404`.
+- **GT911 pin:** `esp_lcd_touch_gt911 ~1.1.3` and `esp_lcd_touch ~1.1.2` stay until `components/WZ8048C050` moves from the legacy I2C driver to `driver/i2c_master.h` (the boot log already warns). Fits B or E; needs a bench check.
+- **StorageManager logs wrong things (E):** the SD card's capacity logs as 59 MB for a 30 GB card, and "No write access to /sdcard: errno 22" is logged although the write test that follows passes.
 - **API key logged in full:** three INFO lines in `main/httpclient/astros_http_client.cpp` (38, 41, 65). Fits A or E.
-- **Write down the Screen↔Server HTTP contract as a spec:** `GET /api/remotecontrolsync`, `GET /api/remotecontrol?id=…`, the `x-token` header. A design-and-pin task, coordinated with AstrOs.Server's `PLAN.md`; likely A's first task.
+- **Write down the Screen↔Server HTTP contract as a spec:** `GET /api/remotecontrolsync`, `GET /api/remotecontrol?id=…`, the `x-token` header (the panic route has already drifted; see above). A design-and-pin task, coordinated with AstrOs.Server's `PLAN.md`; likely A's first task.
 - **A host test target for pure firmware logic,** once B or E carves some out (script JSON parsing is a candidate).
 - **A VS Code dev container** on the same `espressif/idf:v5.2.2` image (design: deferred, not rejected).
 - **A browser flasher** (ESP Web Tools on GitHub Pages, as in AstrOs.ESP's CI design, Phase 4).
@@ -74,7 +80,8 @@ Jeff's list (2026-12-05), not necessarily in this order. Each gets a seam-discov
   - `gh release create --verify-tag`.
   - PR validation fails on a `-dev.0` version and on a modified `sdkconfig` or `dependencies.lock` after the build.
   - The hook reads `git diff -z`; the hook and `check-format.sh` warn when clang-format isn't 18.x.
-  - `idf.sh`'s port detection: skip `exec` arguments (`./idf.sh exec grep -rn flash main/` asks for the board), handle `-p/dev/…`, and stop saying "set ESPPORT" after an explicit `-p`.
+  - `idf.sh`'s port detection: skip `exec` arguments (`./idf.sh exec grep -rn flash main/` asks for the board), handle `-p/dev/…`, and stop saying "set ESPPORT" after an explicit `-p`. It also passes `-p` through, so `./idf.sh exec -p PORT cmd` fails (`exec: -p: invalid option`).
+  - Killing `./idf.sh` with SIGKILL leaves its container running, still holding the serial port, because podman can't forward that signal. Ctrl-C is fine.
   - The README offers docker locally; rootful docker leaves root-owned `build/` and `managed_components/`. Add a caveat or drop it.
   - Pin `IDF_IMAGE` by digest, so a re-pushed `v5.2.2` tag can't make a cached local image differ from CI's fresh pull.
   - T-001's task file still describes `GIT_CONFIG_COUNT` and the image entrypoint. Add an amendment note pointing at `7af11b6` and the entrypoint override.
@@ -85,6 +92,11 @@ Jeff's list (2026-12-05), not necessarily in this order. Each gets a seam-discov
 
 ## Log
 
+- 2026-12-05: T-001 and T-002 benched on the Screen; both done
+  - First flash boot-looped: T-001's lock had resolved GT911 to 1.2.2, whose config sets `scl_speed_hz`, which the legacy I2C driver rejects. Pinned `esp_lcd_touch_gt911 ~1.1.3` and `esp_lcd_touch ~1.1.2` (`fix/T-001-gt911-pin`)
+  - Fixed build: one clean boot, ESP-IDF v5.2.2, `App version: 1.0.0-dev.52`, WiFi, touch, Sync 200, `monitor` and Ctrl-]
+  - Found: Panic Stop 404. The firmware predates AstrOs.Server v0.2.0's `POST /panicStop`; Jeff: the Server is correct, the Screen is out of date. To Backlog
+  - GitHub: branch protection on `main`, `develop` and `release/*` (same settings as AstrOs.ESP), and merged branches auto-delete
 - 2026-12-05: Release pipeline (C) implemented and merged into `develop` locally. All four tasks stay open on Jeff's bench and GitHub checks
   - T-001: `./idf.sh` (ESP-IDF 5.2.2 under podman or docker). Fixed the component manager's random order rewriting `sdkconfig` (`PYTHONHASHSEED=0`) and the image banner polluting `exec`'s stdout
   - T-002: `VERSION` + `scripts/version_gen.py` → `PROJECT_VER`. `--deps` contract amended for packed refs

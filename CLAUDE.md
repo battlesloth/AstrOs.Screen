@@ -73,8 +73,9 @@ Both workflows queue rather than cancel (`cancel-in-progress: false`), so two ru
 
 - It works from any directory and from a git worktree.
 - **Serial port:** `-p` / `--port`, else `ESPPORT`, else `/dev/ttyUSB0`. Only flashing commands, `monitor` and an explicit `-p` need it, and they fail fast with a clear message when it's missing.
+- **The Screen can't be reset over USB.** Its CH340 doesn't drive EN or IO0, so esptool reports "No serial data received" unless the board is already in download mode. Hold BOOT, tap RESET, release BOOT, then flash; tap RESET afterwards, since esptool's "Hard resetting via RTS pin" does nothing. With other boards plugged in, `/dev/ttyUSB0` may not be the Screen: `ls -l /dev/serial/by-id/` lists it as `usb-1a86_USB_Serial-…`. `monitor` needs a terminal (an agent can run it under `script -qfec`).
 - **Engine:** `IDF_CONTAINER_ENGINE=docker` switches to docker (CI). Flashing is podman-only.
-- **The first build needs network:** the component manager downloads LVGL and GT911 into `managed_components/` (gitignored) at the versions pinned in `dependencies.lock`. To change a component, edit `main/idf_component.yml`, build, and commit both files; don't hand-edit the lock.
+- **The first build needs network:** the component manager downloads LVGL and GT911 into `managed_components/` (gitignored) at the versions pinned in `dependencies.lock`. To change a component, edit `main/idf_component.yml`, build, and commit both files; don't hand-edit the lock. Then bench it (`.docs/qa/local-build.md` cases 3–4): a clean build doesn't prove the drivers work. The GT911 touch components are held below 1.2 for exactly that reason (see the comment in the manifest).
 - **Version and configure:** a commit, a checkout or an edit to `VERSION` re-runs configure on the next build, so the version follows. A new tag alone doesn't: run `./idf.sh reconfigure` after tagging locally. CI always builds clean.
 - **`idf.sh` sets `PYTHONHASHSEED=0`** in the container. ESP-IDF 5.2.2's component manager writes its component list from a Python set, so otherwise every configure can reorder components and rewrite `sdkconfig`'s menu order. If `sdkconfig` shows up modified after a plain build, something bypassed `idf.sh`.
 - A native ESP-IDF v5.2.2 (e.g. the VS Code extension) still builds the project, but it isn't what CI runs. Export `PYTHONHASHSEED=0` there too.
@@ -140,10 +141,11 @@ UI event handlers (`onScript1`…`onScript9`, `onPanicStop`, `onBack` / `onForwa
 ### The AstrOs.Server contract
 
 - **Sync:** `GET /api/remotecontrolsync` returns `{ "pages": [ [ {name, command} ×9 ], … ] }`. The Screen stores the body as `scripts.json` on the SD card.
-- **Trigger:** `GET /api/remotecontrol?id=<command>` runs a script; `id=panic` is panic stop.
+- **Trigger:** `GET /api/remotecontrol?id=<command>` runs the button's script or playlist. Commands are opaque ids from the sync: the Server runs `s…` as a script and `p…` as a playlist.
+- **Panic stop:** AstrOs.Server moved it to `POST /api/panicStop` in v0.2.0. The firmware still sends `GET /api/remotecontrol?id=panic`, which now gets a 404 (`PLAN.md` Backlog).
 - **Auth:** every request sends the API key from the Server's Utility page in an `x-token` header.
 
-This is a cross-repo contract (Server side: `astros_api/src/controllers/remote_config_controller.ts`). It isn't written down as a spec yet (`PLAN.md` Backlog); until it is, treat these shapes as pinned. Any change is designed with AstrOs.Server's plan, not inside an implementation task.
+**AstrOs.Server's API is the reference: when the Screen and the Server disagree, the Screen is out of date** (Jeff, 2026-12-05). Server side: `astros_api/src/api_server.ts` (`/remotecontrol`, `/panicStop`) and `astros_api/src/controllers/remote_config_controller.ts` (the sync). It isn't written down as a spec yet (`PLAN.md` Backlog). Changing the Screen's side is designed with AstrOs.Server's plan, not inside an implementation task.
 
 ### SquareLine Studio (as it works today)
 

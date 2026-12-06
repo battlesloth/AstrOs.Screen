@@ -56,7 +56,7 @@
 - [x] `ESPPORT=/dev/ttyNOPE ./idf.sh flash` exits 2 with the message above, and `podman ps -a` shows that no container ran.
 - [x] In a worktree (`git worktree add .worktrees/t001-check`), `./idf.sh build` succeeds, and `./idf.sh exec git rev-parse HEAD` prints the same SHA as `git -C .worktrees/t001-check rev-parse HEAD` on the host. Remove the worktree afterwards.
 - [x] `./idf.sh exec git describe --always` in the main tree prints a SHA. This catches the "dubious ownership" trap.
-- [ ] **Bench (Jeff, the Screen on USB):**
+- [x] **Bench (Jeff, the Screen on USB):**
   - `./idf.sh -p <port> flash monitor` flashes the Screen.
   - The boot log shows ESP-IDF v5.2.2.
   - The Screen reaches the main screen, connects to WiFi and syncs from the Server.
@@ -83,7 +83,7 @@
 - [x] First build: commit `dependencies.lock`; `sdkconfig` and `sdkconfig.old` unchanged
 - [x] Acceptance checks: subdirectory, unplugged port, worktree, git inside the container
 - [x] `CLAUDE.md`, README, `.docs/qa/local-build.md`
-- [ ] Bench (Jeff): flash + monitor, ESP-IDF v5.2.2 in the boot log, main screen, WiFi, sync
+- [x] Bench (Jeff, 2026-12-05): flash + monitor, ESP-IDF v5.2.2 in the boot log, main screen, WiFi, sync (after the GT911 pin; see Bench)
 
 ## Results (2026-12-05)
 
@@ -91,10 +91,24 @@ All acceptance criteria except the bench pass. They were scripted and run from s
 
 - **Toolchain:** ESP-IDF v5.2.2 in `docker.io/espressif/idf:v5.2.2`. A clean build takes about 45 s once the image is pulled (the pull took about 1 min and is 4.6 GB unpacked).
 - **App size:** `main.bin` is 0x1b1520 bytes (about 1.69 MB), 15 % free in the 2 MB factory slot. That matters for project D, where an OTA slot would be at most about 1.9 MB.
-- **Locked components:** `lvgl/lvgl` 8.4.0, `espressif/esp_lcd_touch_gt911` 1.2.2 (with `espressif/esp_lcd_touch` 1.2.1).
+- **Locked components:** `lvgl/lvgl` 8.4.0, `espressif/esp_lcd_touch_gt911` 1.1.3, `espressif/esp_lcd_touch` 1.1.2, pinned in `main/idf_component.yml`. The first lock held 1.2.2 and 1.2.1, which boot-looped the Screen (Bench, below).
 - **`sdkconfig` churn (root cause):** ESP-IDF 5.2.2's component manager (`idf_component_manager/core.py`, `prepare_dep_dirs`) writes `idf_build_component(...)` lines by iterating a Python `set`, so string-hash randomization reorders the managed components on each configure.
   - The Kconfig menus follow, swapping the ESP LCD TOUCH and LVGL blocks in `sdkconfig`. Unseeded, this flipped 3 runs in 4.
   - `idf.sh` sets `PYTHONHASHSEED=0`, which is deterministic and reproduces the committed order. No setting ever changed: sorted non-comment lines were identical.
   - A first theory, that the order depended on `dependencies.lock` existing, was wrong, and a reorder commit made on it was dropped before merge.
 - **Banner on stdout:** the image's entrypoint sourced `export.sh`, which printed about 40 banner lines on stdout and broke `$(./idf.sh exec …)`. `idf.sh` now sources it itself, with `IDF_EXPORT_QUIET=1` and its output on stderr.
 - **Image name:** fully qualified (`docker.io/…`), so rootless podman's short-name resolution never prompts.
+
+### Bench (2026-12-05)
+
+Run with Jeff at the bench. A throwaway listener in the container captured the serial logs (`build/bench/`, gitignored).
+
+- **Port:** the Screen's USB chip is a CH340 (`1a86:7523`, `/dev/serial/by-id/usb-1a86_USB_Serial-…`). On this bench it was `/dev/ttyUSB1`; `/dev/ttyUSB0`, `idf.sh`'s default, was another board's FT232.
+- **No auto-reset:** the CH340 doesn't drive EN or IO0, so esptool can't reset the board ("No serial data received"). Hold BOOT, tap RESET and release BOOT before flashing; tap RESET afterwards, because "Hard resetting via RTS pin" does nothing.
+- **First flash (`1.0.0-dev.51`, `develop`): boot loop.** `ESP_ERROR_CHECK` failed with `ESP_ERR_INVALID_ARG` in `WZ8048C050_Init` (`esp_lcd_new_panel_io_i2c`): "scl_speed_hz is not need to set in legacy i2c_lcd driver".
+  - Cause: from 1.2.1, `esp_lcd_touch_gt911`'s `ESP_LCD_TOUCH_IO_I2C_GT911_CONFIG()` sets `scl_speed_hz = 100000`. ESP-IDF 5.2.2's legacy I2C path, which `components/WZ8048C050` uses, rejects it. 1.1.3 and 1.2.0 leave it out.
+  - This task's lock resolved `^1.0.7~1` to the newest release, 1.2.2: a component bump, which Out of scope ruled out. The last working firmware (`e31d374-dirty`, built 2025-11-30) predates 1.2.0.
+  - Fix (`fix/T-001-gt911-pin`): `main/idf_component.yml` pins `esp_lcd_touch_gt911 ~1.1.3` and `esp_lcd_touch ~1.1.2`, the newest releases on 2025-11-30, with a comment saying why. `sdkconfig` is unchanged.
+- **Second flash (`1.0.0-dev.52`): passes.** One boot, no crash. The boot log shows ESP-IDF v5.2.2, and the GT911 initializes. The saved settings survived `flash`. WiFi connected 4.7 s after boot. Touch works, and Sync returned 200 (337 bytes, saved to the SD card).
+- **`monitor`:** `./idf.sh -p /dev/ttyUSB1 monitor` attached with `build/main.elf`, and Ctrl-] exited it and its container (run under `script` to get a terminal).
+- **Found, outside this task:** Panic Stop gets a 404. AstrOs.Server moved panic stop to `POST /panicStop` (JWT) in `b59cac87`, released in v0.2.0, and `/remotecontrol?id=panic` now looks up a playlist named "panic". See `PLAN.md` Backlog.
