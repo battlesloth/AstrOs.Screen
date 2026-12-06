@@ -4,12 +4,11 @@ Workflow rules: `CLAUDE.md` (Workflow section). Rationale and templates: `.docs/
 
 ## Status
 
-Active:  Release pipeline (C): T-001 and T-002 done (benched 2026-12-05, with the GT911 fix). T-004 benched 2026-12-05. T-003 and T-004 open until Jeff's GitHub checks
-Now:     Jeff: push `develop`. It has the GT911 fix and the panic docs, merged locally 2026-12-05, and must reach GitHub before any `develop` → `main` merge (without the fix the Screen boot-loops, and that would ship as `v1.0.0-RC.1`). Then:
-         - GitHub: PR validation green with `1.0.0-dev.N` (not `-dev.0`) in the build log (T-003); the first `develop` → `main` merge publishes `v1.0.0-RC.1` (T-004)
-Next:    Panic Stop and Clear Panic: AstrOs.Server T-031 (its task file is on that repo's local `develop`; Jeff pushes it), then T-005 and T-006 (Jeff reviews the task files first). Jeff also rules on the two release guards (Backlog). Then the next project from A, B, D, E, F, in Jeff's order
-Blocked: none (`develop` is pushed, the default branch, and protected like AstrOs.ESP's)
-Last:    2026-12-05: T-004 bench: the packaged `-flash.bin` boots blank at `0x0`, settings backed up and restored. Earlier: the T-001/T-002 bench found and fixed a GT911 boot loop, and Panic Stop's 404 was designed into T-031/T-005/T-006
+Active:  Release pipeline (C): T-001 and T-002 done (benched 2026-12-05, with the GT911 fix). T-003 open until PR validation runs green on GitHub. T-004 benched 2026-12-05 and held on purpose (Next)
+Now:     T-003's GitHub check: a throwaway PR into `develop` runs PR validation (none has run yet; `develop` is pushed at `9b39291`, GT911 fix included). Green with `1.0.0-dev.N` (not `-dev.0`) in the build log, then a bad commit turns `format` and `build` red
+Next:    Panic Stop and Clear Panic (AstrOs.Server T-031, then T-005 and T-006; Jeff reviews the task files first) and project A's WiFi fixes (seam discovery first; findings in § Planned projects), maybe B (UI speed). The first `develop` → `main` merge, which publishes `v1.0.0-RC.1` and closes T-004, waits until those land (Jeff, 2026-12-05). Jeff also rules on the release guards (Backlog)
+Blocked: none (`develop` is pushed and protected like AstrOs.ESP's)
+Last:    2026-12-05: project A investigated by reading the code, no code change: WiFi's reconnect budget runs out and never refills. Earlier: T-004 bench (the packaged `-flash.bin` boots blank at `0x0`), the GT911 boot-loop fix, and Panic Stop's 404 designed into T-031/T-005/T-006
 
 ## Release pipeline (C)
 
@@ -33,7 +32,7 @@ Spec: `.docs/specs/20261205-1114-workflow-and-release-pipeline-design.md` (appro
 - [x] **T-001**: Build the firmware locally in a pinned ESP-IDF container (`.docs/tasks/completed/T-001-container-build.md`, branch `feature/T-001-container-build`): done 2026-12-05. The bench found a GT911 boot loop, fixed on `fix/T-001-gt911-pin`
 - [x] **T-002**: Version builds from `VERSION` and git (`.docs/tasks/completed/T-002-versioning.md`, branch `feature/T-002-versioning`): done 2026-12-05
 - [ ] **T-003**: Validate PRs and set the formatting baseline (`.docs/tasks/T-003-pr-validation.md`, branch `ci/T-003-pr-validation`): merged locally 2026-12-05; open until PR validation runs green on GitHub
-- [ ] **T-004**: Publish RC and release builds to GitHub Releases (`.docs/tasks/T-004-release-publishing.md`, branch `ci/T-004-release-publishing`): merged locally 2026-12-05; benched 2026-12-05; open until the first RC on GitHub
+- [ ] **T-004**: Publish RC and release builds to GitHub Releases (`.docs/tasks/T-004-release-publishing.md`, branch `ci/T-004-release-publishing`): merged locally 2026-12-05; benched 2026-12-05; open until the first RC on GitHub, which waits for Panic Stop and the WiFi fixes (Jeff, 2026-12-05)
 
 ## Panic Stop and Clear Panic (catch-up with AstrOs.Server)
 
@@ -47,7 +46,28 @@ Spec: `.docs/specs/20261205-1908-panic-stop-and-clear-design.md` (approved 2026-
 
 Jeff's list (2026-12-05), not necessarily in this order. Each gets a seam-discovery session when it starts.
 
-- **A: Intermittent server connection.** The Screen sometimes can't connect to the Server. Likely first task: write down the Screen↔Server HTTP contract (Backlog).
+- **A: Intermittent server connection.** The Screen sometimes can't connect to the Server. Investigated 2026-12-05 by reading the code; no bench repro yet, no code change.
+  - **Main suspect: WiFi reconnect gives up for good.**
+    - `wifi_controller.cpp:49-60` retries `esp_wifi_connect()` at most 5 times, back to back from the disconnect event. Then it shows red and never tries again; only Connect in settings or a reboot recovers.
+    - `retryCount` resets only in `Connect()` (`:168`), not on `IP_EVENT_STA_GOT_IP`, so the 5 retries cover the whole power-on session, not each drop.
+    - The bench never drops, which would explain why it doesn't reproduce there. In gateway mode the Pi is the access point and probably comes up well after the Screen, so powering both on together may use up the budget (unconfirmed).
+  - **Why WiFi trouble reads as API trouble:**
+    - `isWifiConnected` stays true while reconnecting (amber); only the final give-up clears it (`main.cpp:388`). Presses during a reconnect are sent and fail.
+    - Every failure (WiFi down, wrong IP, Server off, timeout) shows the same "Failed to send script command".
+  - **Ruled out: Server latency.** nginx serves `/api/` on port 80, and `runScript` queues and answers 200 at once (AstrOs.Server `api_server.ts:1467`). The Screen's default timeout is 5 s.
+  - **Ranked lower:**
+    - T-005's freed `host` pointer: undefined behavior, but an IPv4 host is at most 15 characters, so its text sits in the dead temporary's small-string buffer, which nothing overwrites before `esp_http_client_init` `strdup`s it.
+    - `httpClient`'s strings are written by `uiUpdateTask` and the LVGL handlers and read by `wifiTask` without a lock. The window is tiny, and losing the race is more likely a crash than a failed request.
+    - The default `WIFI_PS_MIN_MODEM` power save (unproven).
+    - Router mode: fast scan joins the first matching access point, not the strongest, and never roams.
+  - **Bench repro** (phone hotspot, serial monitor):
+    1. Hotspot off, reboot, wait for red, hotspot on. The bug keeps it red, after six `Reason:201` lines and `Failed to connect to wifi network`.
+    2. Connected: hotspot off for ~10 s, then on; let it reconnect; repeat. Within a few cycles a drop stays red.
+  - **Likely tasks (seam discovery first):**
+    - A reconnect policy. Jeff decides; recommended: retry indefinitely with backoff, reset on success, treat reconnecting as not connected.
+    - Failure messages that name the failure (WiFi down / can't reach the server at X / server error N).
+    - Maybe the `httpClient` lock, and a power-save A/B on the bench.
+    - The HTTP contract spec (Backlog) still matters but isn't on this bug's path.
 - **B: UI speed.** Speed up the UI, possibly abandoning SquareLine. If SquareLine goes, the `main/ui/` rules in `CLAUDE.md` and T-003's formatter exclusions change.
 - **D: OTA updates over WiFi,** from AstrOs.Server or straight from GitHub Releases.
   - Consumes C's pinned artifact names (`-app.bin` is the OTA payload).
@@ -65,6 +85,7 @@ Jeff's list (2026-12-05), not necessarily in this order. Each gets a seam-discov
 
 - **GT911 pin:** `esp_lcd_touch_gt911 ~1.1.3` and `esp_lcd_touch ~1.1.2` stay until `components/WZ8048C050` moves from the legacy I2C driver to `driver/i2c_master.h` (the boot log already warns). Fits B or E; needs a bench check.
 - **StorageManager logs wrong things (E):** the SD card's capacity logs as 59 MB for a 30 GB card, and "No write access to /sdcard: errno 22" is logged although the write test that follows passes.
+- **A sync over 2 KB is cut off (A or E):** `MAX_HTTP_OUTPUT_BUFFER` is 2048 in `astros_http_client.cpp`. A longer response is truncated and saved to the SD card, and the Screen still says "Sync Complete". It may account for some "sync doesn't work" reports.
 - **API key logged in full:** three INFO lines in `main/httpclient/astros_http_client.cpp` (38, 41, 65). Fits A or E.
 - **Write down the Screen↔Server HTTP contract as a spec:** `GET /api/remotecontrolsync`, `GET /api/remotecontrol?id=…`, the `x-token` header (the panic route had already drifted: § Panic Stop and Clear Panic). A design-and-pin task, coordinated with AstrOs.Server's `PLAN.md`; likely A's first task.
 - **A host test target for pure firmware logic,** once B or E carves some out (script JSON parsing is a candidate).
@@ -95,6 +116,9 @@ Jeff's list (2026-12-05), not necessarily in this order. Each gets a seam-discov
 
 ## Log
 
+- 2026-12-05: Project A investigated by reading the code, no code change (§ Planned projects, A)
+  - Main suspect: WiFi's reconnect budget (5 retries per session, back to back, never refilled) runs out, and nothing retries after. Bench repro written down, not yet run
+  - Jeff: T-003 next; T-004's first RC waits for Panic Stop and the WiFi fixes, maybe B
 - 2026-12-05: T-001 and T-002 benched on the Screen; both done
   - First flash boot-looped: T-001's lock had resolved GT911 to 1.2.2, whose config sets `scl_speed_hz`, which the legacy I2C driver rejects. Pinned `esp_lcd_touch_gt911 ~1.1.3` and `esp_lcd_touch ~1.1.2` (`fix/T-001-gt911-pin`)
   - Fixed build: one clean boot, ESP-IDF v5.2.2, `App version: 1.0.0-dev.52`, WiFi, touch, Sync 200, `monitor` and Ctrl-]
