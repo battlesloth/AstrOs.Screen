@@ -8,7 +8,7 @@ Active:  Release pipeline (C): T-001 and T-002 done (benched 2026-12-05, with th
 Now:     Jeff: PR `fix/T-001-gt911-pin` into `develop`, before any `develop` → `main` merge (`develop` without it boot-loops the Screen and would ship as `v1.0.0-RC.1`). Then:
          - bench: a packaged `-flash.bin` written at `0x0` (T-004); it wipes the Screen's settings
          - GitHub: PR validation green with `1.0.0-dev.N` (not `-dev.0`) in the build log (T-003); the first `develop` → `main` merge publishes `v1.0.0-RC.1` (T-004)
-Next:    Jeff decides how the Screen authenticates to `POST /api/panicStop` (Backlog; the Screen is out of date), and rules on the two release guards (Backlog). Then the next project from A, B, D, E, F, in Jeff's order
+Next:    Panic Stop and Clear Panic: AstrOs.Server T-031, then T-005 and T-006 (Jeff reviews the task files first). Jeff also rules on the two release guards (Backlog). Then the next project from A, B, D, E, F, in Jeff's order
 Blocked: none (`develop` is pushed, the default branch, and protected like AstrOs.ESP's)
 Last:    2026-12-05: T-001/T-002 bench found and fixed a GT911 boot loop; Panic Stop 404: the firmware predates AstrOs.Server v0.2.0's panic route
 
@@ -36,6 +36,14 @@ Spec: `.docs/specs/20261205-1114-workflow-and-release-pipeline-design.md` (appro
 - [ ] **T-003**: Validate PRs and set the formatting baseline (`.docs/tasks/T-003-pr-validation.md`, branch `ci/T-003-pr-validation`): merged locally 2026-12-05; open until PR validation runs green on GitHub
 - [ ] **T-004**: Publish RC and release builds to GitHub Releases (`.docs/tasks/T-004-release-publishing.md`, branch `ci/T-004-release-publishing`): merged locally 2026-12-05; open until the bench and the first RC on GitHub
 
+## Panic Stop and Clear Panic (catch-up with AstrOs.Server)
+
+Spec: `.docs/specs/20261205-1908-panic-stop-and-clear-design.md` (approved 2026-12-05). The Screen catches up with AstrOs.Server v0.2.0's panic routes: Jeff's ruling, the Server is correct. Order: AstrOs.Server T-031 → T-005 → T-006. Each Screen bench needs a Server running T-031.
+
+- [ ] **AstrOs.Server T-031**: accept the API key (`x-token`) on `/panicStop` and `/panicClear` (in that repo: `.docs/tasks/T-031-panic-routes-accept-api-key.md`, branch `docs/T-031-panic-routes-accept-api-key` off its `develop`)
+- [ ] **T-005**: Send Panic Stop to the Server's `POST /api/panicStop` (`.docs/tasks/T-005-panic-stop-route.md`, branch `feature/T-005-panic-stop-route`). Also fixes the freed `host` pointer in every request, which may bear on project A
+- [ ] **T-006**: Clear panic from the Screen, like the web remote (`.docs/tasks/T-006-clear-panic.md`, branch `feature/T-006-clear-panic`): after T-005
+
 ## Planned projects (not yet decomposed; rolling wave)
 
 Jeff's list (2026-12-05), not necessarily in this order. Each gets a seam-discovery session when it starts.
@@ -56,14 +64,10 @@ Jeff's list (2026-12-05), not necessarily in this order. Each gets a seam-discov
 
 ## Backlog (unscheduled candidates)
 
-- **Panic Stop from the Screen gets a 404: the Screen is out of date (safety).** Jeff ruled 2026-12-05 that the Server is correct and the Screen has to catch up.
-  - AstrOs.Server `b59cac87` (2026-04-08, released in v0.2.0) moved panic stop to `POST /panicStop` and dropped `GET /remotecontrol`'s `id=panic` case. `/remotecontrol` now sends any `p…` id to `runPlaylist`, which answers "Playlist not found".
-  - The Screen moves to `POST /api/panicStop`. Open: that route accepts only the web UI's JWT, and the Screen holds only the API key (`x-token`). How the Screen authenticates there is for Jeff to decide, with AstrOs.Server's plan.
-  - Bench evidence, 2026-12-05: two presses, `STATUS: 404`.
 - **GT911 pin:** `esp_lcd_touch_gt911 ~1.1.3` and `esp_lcd_touch ~1.1.2` stay until `components/WZ8048C050` moves from the legacy I2C driver to `driver/i2c_master.h` (the boot log already warns). Fits B or E; needs a bench check.
 - **StorageManager logs wrong things (E):** the SD card's capacity logs as 59 MB for a 30 GB card, and "No write access to /sdcard: errno 22" is logged although the write test that follows passes.
 - **API key logged in full:** three INFO lines in `main/httpclient/astros_http_client.cpp` (38, 41, 65). Fits A or E.
-- **Write down the Screen↔Server HTTP contract as a spec:** `GET /api/remotecontrolsync`, `GET /api/remotecontrol?id=…`, the `x-token` header (the panic route has already drifted; see above). A design-and-pin task, coordinated with AstrOs.Server's `PLAN.md`; likely A's first task.
+- **Write down the Screen↔Server HTTP contract as a spec:** `GET /api/remotecontrolsync`, `GET /api/remotecontrol?id=…`, the `x-token` header (the panic route had already drifted: § Panic Stop and Clear Panic). A design-and-pin task, coordinated with AstrOs.Server's `PLAN.md`; likely A's first task.
 - **A host test target for pure firmware logic,** once B or E carves some out (script JSON parsing is a candidate).
 - **A VS Code dev container** on the same `espressif/idf:v5.2.2` image (design: deferred, not rejected).
 - **A browser flasher** (ESP Web Tools on GitHub Pages, as in AstrOs.ESP's CI design, Phase 4).
@@ -95,7 +99,7 @@ Jeff's list (2026-12-05), not necessarily in this order. Each gets a seam-discov
 - 2026-12-05: T-001 and T-002 benched on the Screen; both done
   - First flash boot-looped: T-001's lock had resolved GT911 to 1.2.2, whose config sets `scl_speed_hz`, which the legacy I2C driver rejects. Pinned `esp_lcd_touch_gt911 ~1.1.3` and `esp_lcd_touch ~1.1.2` (`fix/T-001-gt911-pin`)
   - Fixed build: one clean boot, ESP-IDF v5.2.2, `App version: 1.0.0-dev.52`, WiFi, touch, Sync 200, `monitor` and Ctrl-]
-  - Found: Panic Stop 404. The firmware predates AstrOs.Server v0.2.0's `POST /panicStop`; Jeff: the Server is correct, the Screen is out of date. To Backlog
+  - Found: Panic Stop 404. The firmware predates AstrOs.Server v0.2.0's `POST /panicStop`; Jeff: the Server is correct, the Screen is out of date. Designed and split into AstrOs.Server T-031 and T-005/T-006 (§ Panic Stop and Clear Panic)
   - GitHub: branch protection on `main`, `develop` and `release/*` (same settings as AstrOs.ESP), and merged branches auto-delete
 - 2026-12-05: Release pipeline (C) implemented and merged into `develop` locally. All four tasks stay open on Jeff's bench and GitHub checks
   - T-001: `./idf.sh` (ESP-IDF 5.2.2 under podman or docker). Fixed the component manager's random order rewriting `sdkconfig` (`PYTHONHASHSEED=0`) and the image banner polluting `exec`'s stdout
