@@ -100,4 +100,19 @@ AstrOs.Server latches panic. While `inPanicStop` is set, it silently drops every
 
 <!-- Added when work STARTS, not at authoring time. Check off + commit as work proceeds. -->
 
-- [ ]
+- [x] Task file: rulings (develop `a8098f8`) and this checklist (branch `feature/T-006-clear-panic` off `develop` at `a8098f8`)
+- [ ] Scratch host check first (not committed, as in T-005): `PanicSlot` and `parsePanicState`, seen failing, then each written
+- [ ] `PanicSlot` (`main/utility/panic_slot.hpp`, header-only, no ESP-IDF dependency)
+- [ ] Messages: `PANIC_STOP` → `PANIC_BUTTON`, `PANIC_STATE_CHECK`, `PANIC_STATE`
+- [ ] HTTP: `SendPanicClear`, sharing one POST helper with `SendPanicStop`; `CheckPanicState` and `parsePanicState`
+- [ ] `wifiTask`: `PANIC_BUTTON` through the slot, then `CheckPanicState`; `PANIC_STATE_CHECK`
+- [ ] Polling: the 5 s `esp_timer`, `panicCheckPending`, a check on `WIFI_CONNECTED`
+- [ ] UI: `PANIC_STATE` switches the label and color under `xGuiSemaphore`; `onPanicStop` through the slot; scripts refused while panicked
+- [ ] Build, `git status --porcelain`, clang-format
+- [ ] Docs: `.docs/qa/panic-stop.md`, `CLAUDE.md`
+- [ ] Final review (fresh reviewer) and its fixes
+- [ ] Bench (Jeff): the acceptance cases, with a Server running T-031
+
+**Rulings:**
+- Clear Panic's color is `0x2A5A97`, the web remote's (`AstrosMobileRemote.vue`, `.astros-mobile-remote__panic--clear`). White on it is about 7:1, against 6.5:1 on the red. Cost if wrong: a color change.
+- "clear panic" measures about 200 px in `ui_font_StarJedi_28` (full ASCII range, so `l`, `e` and `r` exist), against 179 px for "panic stop", inside the 220 px button. The bench confirms the fit. Cost if wrong: a shorter label.
