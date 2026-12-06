@@ -5,7 +5,7 @@ Workflow rules: `CLAUDE.md` (Workflow section). Rationale and templates: `.docs/
 ## Status
 
 Active:  Panic Stop and Clear Panic: AstrOs.Server T-031 merged (its PR #151). T-005 implemented and reviewed on `feature/T-005-panic-stop-route`; open until Jeff's bench and PR. Release pipeline (C): T-001–T-003 done; T-004 held on purpose (Next)
-Now:     Jeff: push `feature/T-005-panic-stop-route` and bench it with a Server running T-031 (`.docs/qa/panic-stop.md` cases 1–5; case 2 needs an unreachable server IP), then open the PR. Also rule on the spec and T-005 Contract corrections (§ Panic Stop and Clear Panic). PR #2 is closed; `ci/T-003-github-check` still exists on GitHub and locally
+Now:     Jeff: push `feature/T-005-panic-stop-route` and bench it with a Server running T-031 (`.docs/qa/panic-stop.md` cases 1–5; case 2 needs an unreachable server IP), then open the PR. PR #2 is closed; `ci/T-003-github-check` still exists on GitHub and locally
 Next:    T-006 (Clear Panic), and project A's WiFi fixes (seam discovery first; findings in § Planned projects), maybe B (UI speed). The first `develop` → `main` merge, which publishes `v1.0.0-RC.1` and closes T-004, waits until those land (Jeff, 2026-12-05). Jeff also rules on the release guards (Backlog)
 Blocked: none (`develop` is pushed and protected like AstrOs.ESP's)
 Last:    2026-12-06: T-005 implemented: `POST /api/panicStop`, panic to the front of the queue, status-naming modals, the freed `host` pointer fixed; built, and a fresh review found no code issues (QA plan fixed). Earlier: T-003 done on GitHub (PR #2), project A investigated
@@ -36,11 +36,11 @@ Spec: `.docs/specs/20261205-1114-workflow-and-release-pipeline-design.md` (appro
 
 ## Panic Stop and Clear Panic (catch-up with AstrOs.Server)
 
-Spec: `.docs/specs/20261205-1908-panic-stop-and-clear-design.md` (approved 2026-12-05). The Screen catches up with AstrOs.Server v0.2.0's panic routes: Jeff's ruling, the Server is correct. Order: AstrOs.Server T-031 → T-005 → T-006. Each Screen bench needs a Server running T-031.
+Spec: `.docs/specs/20261205-1908-panic-stop-and-clear-design.md` (approved 2026-12-05). The Screen catches up with AstrOs.Server's panic routes (since `b59cac87`, 2026-04-08): Jeff's ruling, the Server is correct. Order: AstrOs.Server T-031 → T-005 → T-006. Each Screen bench needs a Server running T-031.
 
 - [x] **AstrOs.Server T-031**: accept the API key (`x-token`) on `/panicStop` and `/panicClear` (in that repo: `.docs/tasks/T-031-panic-routes-accept-api-key.md`): merged into its `develop` (PR #151). No Server tag includes it yet
 - [ ] **T-005**: Send Panic Stop to the Server's `POST /api/panicStop` (`.docs/tasks/T-005-panic-stop-route.md`, branch `feature/T-005-panic-stop-route`). Also fixes the freed `host` pointer in every request, which may bear on project A. Implemented 2026-12-06 and reviewed; open until Jeff's bench and PR
-  - **Jeff to rule (raised by the final review):** the spec and T-005's pinned Contract are wrong in two places. (1) "v0.2.0": `b59cac87` (2026-04-08), which added `POST /panicStop`, is in none of the Server's tags (`v0.1.0`–`v.0.3.0`, all 2023). (2) "503: the serial link is down": the Server answers 503 only when serial setup was skipped at startup; an unplugged device still gets 200. The branch's own docs already state both correctly
+  - Contract and spec corrected 2026-12-06 on Jeff's ruling to match reality (on the branch). The 404 cutoff is commit `b59cac87`, not "v0.2.0": no Server release tag contains it. The 503 has two causes, an incompatible database or serial setup skipped at startup; a serial device that fails after startup still gets 200
 - [ ] **T-006**: Clear panic from the Screen, like the web remote (`.docs/tasks/T-006-clear-panic.md`, branch `feature/T-006-clear-panic`): after T-005
   - From T-005's review: two front-sends run in reverse order, so Clear then Panic pressed behind a busy request would run Panic first and end cleared. T-006 must prevent or accept that. Also copy T-005's shape: decide the modal once, from `perform`'s result
 
