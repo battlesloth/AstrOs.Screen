@@ -31,6 +31,9 @@ public:
     void SendPanicStop();
 };
 
+// Modal text for a failed panic request: "<action> failed (<status>)", plus a reason for the statuses the Server uses.
+std::string panicFailureMessage(const char *action, int status);
+
 extern AstrOsHttpClient httpClient;
 
 #endif

@@ -84,11 +84,11 @@ On the 2026-12-05 bench, Panic Stop got a 404. The firmware sends `GET /api/remo
 <!-- Added when work STARTS, not at authoring time. Check off + commit as work proceeds. -->
 
 - [x] Task file: this checklist (branch `feature/T-005-panic-stop-route` off `develop` at `1d24100`; AstrOs.Server T-031 merged as its PR #151)
-- [ ] `panicFailureMessage`: a scratch host check first (not committed: a host test target is out of scope), seen failing, then the function
-- [ ] Freed `host` pointer: a local `std::string` in `SendSyncRequest`, `SendScriptCommand` and `SendPanicStop`
-- [ ] `SendPanicStop`: `POST /api/panicStop` with its own handler and modal text
-- [ ] `onPanicStop`: `xQueueSendToFront`
-- [ ] Build, `git status --porcelain`, the `getDestination().c_str()` grep
+- [x] `panicFailureMessage`: a scratch host check first (not committed: a host test target is out of scope), seen failing, then the function
+- [x] Freed `host` pointer: a local `std::string` in `SendSyncRequest`, `SendScriptCommand` and `SendPanicStop`
+- [x] `SendPanicStop`: `POST /api/panicStop` with its own handler and modal text
+- [x] `onPanicStop`: `xQueueSendToFront`
+- [x] Build, `git status --porcelain`, the `getDestination().c_str()` grep
 - [ ] Docs: `.docs/qa/panic-stop.md`, `CLAUDE.md`, `.docs/qa/local-build.md`, README
 - [ ] Final review (fresh reviewer) and its fixes
 - [ ] Bench (Jeff): the acceptance cases, with a Server running T-031
@@ -100,3 +100,12 @@ On the 2026-12-05 bench, Panic Stop got a 404. The firmware sends `GET /api/remo
 **Rulings:**
 - The modal is decided once, in `SendPanicStop`, from `esp_http_client_perform`'s result and the status code. `httpPanicHandler` only logs `HTTP_EVENT_DISCONNECTED` (URL and status). Why: ESP-IDF fires `DISCONNECTED` from every `esp_http_client_close`, and a failed request can close twice (once in `perform`, once in `cleanup`), so a handler that posts modals can show two. Cost if wrong: small; T-006 copies whichever shape this lands.
 - Progress is tracked here, not in a `.superpowers/` ledger: this checklist is the repo's record. Cost if wrong: none.
+- `SendPanicStop` checks `esp_http_client_init` for NULL (posts the transport-failure modal and returns), though the task doesn't list it: it's the safety control, and the next calls would dereference NULL. `SendSyncRequest` and `SendScriptCommand` keep the unchecked call (other HTTP-client debt, out of scope). Cost if wrong: none.
+
+**Results (code):**
+- Scratch host check (`panicFailureMessage`'s text compiled out of the source with g++ 13.3, 8 cases): RED first (function missing), then GREEN, 0 failures.
+- `./idf.sh build` passes (`1.0.0-dev.63`, app 0x1b1380 bytes, 15% of the partition free). `git status --porcelain` lists only the three changed sources, so no `sdkconfig` or lock churn.
+- `grep -rn 'getDestination().c_str()' main/` prints nothing.
+- clang-format 18.1.8: clean on the three files.
+
+**Deferred minor:** `sendToUiQueue` takes `char *`, so each string literal passed to it warns (`-Wwrite-strings`). This change adds two more of the existing seven in `astros_http_client.cpp`. Making the parameter `const char *` would clear them all (HTTP-client debt, project E).
