@@ -56,7 +56,7 @@ On the 2026-12-05 bench, Panic Stop got a 404. The firmware sends `GET /api/remo
 - [ ] **Bench (Jeff, Server running T-031):**
   - Panic Stop shows `Panic stop sent`.
   - The Server logs `panic stop`, and `curl http://<server>/api/panicState` from the laptop prints `{"inPanicStop":true}`. Clear it from the web UI afterwards.
-- [ ] **Bench, queue order:** tap three script buttons, then Panic Stop, quickly. The log shows `Sending panic stop` ahead of every script command still waiting in the queue.
+- [ ] **Bench, queue order:** tap three script buttons, then Panic Stop, quickly. The log shows `Sending panic stop` ahead of every script command still waiting in the queue. (Method: `.docs/qa/panic-stop.md` case 2, with an unreachable server IP so the queue can build; see the final review's ruling.)
 - [ ] **Bench, wrong API key** (temporarily, in Settings): Panic Stop shows `Panic stop failed (401): check the API key, or update AstrOs.Server`. Restore the key afterwards.
 - [ ] **Bench, no regression:** Sync and a script button still work.
 - [ ] `.docs/qa/panic-stop.md`, `CLAUDE.md` and `.docs/qa/local-build.md` are updated.
@@ -89,8 +89,8 @@ On the 2026-12-05 bench, Panic Stop got a 404. The firmware sends `GET /api/remo
 - [x] `SendPanicStop`: `POST /api/panicStop` with its own handler and modal text
 - [x] `onPanicStop`: `xQueueSendToFront`
 - [x] Build, `git status --porcelain`, the `getDestination().c_str()` grep
-- [x] Docs: `.docs/qa/panic-stop.md`, `CLAUDE.md`, `.docs/qa/local-build.md`, README (a new Requirements section, naming the Server's `develop`: no Server release includes T-031 yet; its newest tag is `v.0.3.0`)
-- [ ] Final review (fresh reviewer) and its fixes
+- [x] Docs: `.docs/qa/panic-stop.md`, `CLAUDE.md`, `.docs/qa/local-build.md`, README (a new Requirements section, naming the Server's `develop`: no Server tag includes T-031; its tags, `v0.1.0`–`v.0.3.0`, are from 2023)
+- [x] Final review (fresh reviewer) and its fixes
 - [ ] Bench (Jeff): the acceptance cases, with a Server running T-031
 
 **Checked before writing code (ESP-IDF 5.2.2 source in the pinned image):**
@@ -109,3 +109,26 @@ On the 2026-12-05 bench, Panic Stop got a 404. The firmware sends `GET /api/remo
 - clang-format 18.1.8: clean on the three files.
 
 **Deferred minor:** `sendToUiQueue` takes `char *`, so each string literal passed to it warns (`-Wwrite-strings`). This change adds two more of the existing seven in `astros_http_client.cpp`. Making the parameter `const char *` would clear them all (HTTP-client debt, project E).
+
+**Final review** (fresh reviewer, Opus; verdict "with fixes"). No code findings: it checked the three review-focus cases against ESP-IDF 5.2.2 and the Server's source and agreed with the three rulings above. Every finding below was re-checked against the source before acting.
+- Final: fixed QA case 7. The Server's 503 fires only when serial setup was skipped at startup (`isSerialWorkerAvailable()` is `serialWorker !== undefined`, and `setupSerialPort()` always sets it). An unplugged device still gets 200. The case now uses `NODE_ENV=test`, and says why an unplugged device shows `Panic stop sent`.
+- Final: fixed QA cases 2 and 10. Against a responsive Server they pass with `xQueueSend` too: requests finish between taps, and each response's modal (800×480, `ui_mainscreen.c:211-212`) catches the next taps. Both now point the Screen at an unreachable server IP so the queue builds, and read the order from the log.
+- Final: fixed the "v0.2.0" label in this branch's docs (`CLAUDE.md`, QA case 6, this checklist). Re-graded from Minor to Important by effect: case 6 told a tester to expect the wrong status. `b59cac87` (2026-04-08) is in none of the Server's tags (`v0.1.0`, `v0.2.0`, `v.0.3.0`, all 2023); its `package.json` said `1.0.0-dev.3`. The cutoffs are now stated by commit.
+- Final: Ruling: the "Bench, queue order" acceptance check runs by QA case 2's method, because the literal method can't fail. The evidence (log order) is unchanged. Cost if wrong: none.
+- Final: Ruling: the Contract's "404 a Server older than v0.2.0" and "503 the Server's serial link is down" wording is wrong in the same two ways, and so is the spec. It stays unchanged here (the Contract is pinned); raised with Jeff.
+- Final: minor (deferred): a Panic press is dropped with no log or modal when `wifiQueue` stays full for 500 ms (`main.cpp`, `onPanicStop`). Rare: 10 items must queue behind a slow request. Backlog.
+- Final: minor (deferred): "with no `?id=panic`" (acceptance line, QA case 1) checks nothing, since `esp_http_client_get_url` never prints the query. The path is what tells old firmware from new.
+- Final: minor (deferred): QA case 4 could warn that ESP-IDF logs "This request requires authentication, but does not provide header information for that" on the 401.
+- Final: minor (deferred): `PLAN.md`'s Backlog line numbers for the API-key logs are stale. Fixed in `PLAN.md` at session close.
+- Final: Ruling (the reviewer's declined-to-judge list), each standing for T-005:
+  - Unlocked `std::string` settings: project A already lists it.
+  - API key logged in full: Backlog.
+  - Unchecked `esp_http_client_init` in sync and script requests: out of scope, as ruled above.
+  - Double modals from `httpSyncHandler` and `httpScriptHandler`: pre-existing; Backlog.
+  - Every response's full-screen modal covers Panic Stop, so stopping right after a script press takes two taps: pre-existing UI. Backlog (B or T-006), since it delays the safety control.
+  - The Server answering `/panicStop` with 200 after its serial link dropped: Server behavior; raised with Jeff for AstrOs.Server's backlog.
+  - `isWifiConnected` stays true while reconnecting: project A.
+  - An unset key goes out as `x-token: error`: harmless, a 401.
+  - Two front-sends run in reverse order (Clear then Panic behind a busy request would end with Clear): T-006 must handle it; raised with Jeff.
+  - 500 ms blocking queue sends inside LVGL handlers: pre-existing, and the task pins the 500 ms.
+  Cost if wrong: each item is recorded where its owner will see it.
