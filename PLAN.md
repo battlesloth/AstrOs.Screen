@@ -4,11 +4,11 @@ Workflow rules: `CLAUDE.md` (Workflow section). Rationale and templates: `.docs/
 
 ## Status
 
-Active:  Panic Stop and Clear Panic: AstrOs.Server T-031 and T-005 done; T-006 next. Release pipeline (C): T-001–T-003 done; T-004 held on purpose (Next)
-Now:     T-006 (Clear Panic): its task file is committed; add its implementation checklist and start (§ Panic Stop and Clear Panic has T-005's notes for it). Jeff: delete `ci/T-003-github-check` on GitHub (the local copy is gone)
+Active:  Release pipeline (C): T-001–T-003 done; T-004 held on purpose (Next). Panic Stop and Clear Panic is complete (§ Completed projects)
+Now:     Start project A with a seam-discovery session. Jeff: rule on the slot-drain suggestion (Backlog, "A dropped panic has no modal"), and delete `ci/T-003-github-check` on GitHub (the local copy is gone)
 Next:    Project A's WiFi fixes (seam discovery first; findings in § Planned projects), maybe B (UI speed). The first `develop` → `main` merge, which publishes `v1.0.0-RC.1` and closes T-004, waits until those land (Jeff, 2026-12-05). Jeff also rules on the release guards (Backlog)
 Blocked: none (`develop` is pushed and protected like AstrOs.ESP's)
-Last:    2026-12-06: T-005 done (PR #3): `POST /api/panicStop`, panic to the front of the queue, status-naming modals, the freed `host` pointer fixed; bench cases 1–5 pass. Earlier: T-003 done on GitHub (PR #2), project A investigated
+Last:    2026-12-06: T-006 done (PR #4): Clear Panic from the Screen, the button follows the Server's state (5 s poll), scripts refused while panicked, the last tap wins; bench cases 12–17 pass. That completes Panic Stop and Clear Panic. Earlier: T-005 done (PR #3)
 
 ## Release pipeline (C)
 
@@ -32,34 +32,24 @@ Spec: `.docs/specs/20261205-1114-workflow-and-release-pipeline-design.md` (appro
 - [x] **T-001**: Build the firmware locally in a pinned ESP-IDF container (`.docs/tasks/completed/T-001-container-build.md`, branch `feature/T-001-container-build`): done 2026-12-05. The bench found a GT911 boot loop, fixed on `fix/T-001-gt911-pin`
 - [x] **T-002**: Version builds from `VERSION` and git (`.docs/tasks/completed/T-002-versioning.md`, branch `feature/T-002-versioning`): done 2026-12-05
 - [x] **T-003**: Validate PRs and set the formatting baseline (`.docs/tasks/completed/T-003-pr-validation.md`, branch `ci/T-003-pr-validation`): done 2026-12-05. On GitHub (throwaway PR #2), PR validation ran green, then red on a bad commit
-- [ ] **T-004**: Publish RC and release builds to GitHub Releases (`.docs/tasks/T-004-release-publishing.md`, branch `ci/T-004-release-publishing`): merged locally 2026-12-05; benched 2026-12-05; open until the first RC on GitHub, which waits for Panic Stop and the WiFi fixes (Jeff, 2026-12-05)
-
-## Panic Stop and Clear Panic (catch-up with AstrOs.Server)
-
-Spec: `.docs/specs/20261205-1908-panic-stop-and-clear-design.md` (approved 2026-12-05). The Screen catches up with AstrOs.Server's panic routes (since `b59cac87`, 2026-04-08): Jeff's ruling, the Server is correct. Order: AstrOs.Server T-031 → T-005 → T-006. Each Screen bench needs a Server running T-031. On Jeff's bench that's the laptop's (`192.168.40.92`), and the Screen stays pointed at it until the Pi's Server (`.76`) gets a version with T-031. The Screen only uses port 80, so the laptop needs its port-80 bridge to the Server's 3000 (socat) running.
-
-- [x] **AstrOs.Server T-031**: accept the API key (`x-token`) on `/panicStop` and `/panicClear` (in that repo: `.docs/tasks/T-031-panic-routes-accept-api-key.md`): merged into its `develop` (PR #151). No Server tag includes it yet
-- [x] **T-005**: Send Panic Stop to the Server's `POST /api/panicStop` (`.docs/tasks/completed/T-005-panic-stop-route.md`). Also fixes the freed `host` pointer in every request, which may bear on project A. Done 2026-12-06: PR #3, merged as `9b8135a`
-  - Contract and spec corrected 2026-12-06 on Jeff's ruling to match reality. The 404 cutoff is commit `b59cac87`, not "v0.2.0": no Server release tag contains it. The 503 has two causes, an incompatible database or serial setup skipped at startup; a serial device that fails after startup still gets 200 (merged with PR #3)
-- [ ] **T-006**: Clear panic from the Screen, like the web remote (`.docs/tasks/T-006-clear-panic.md`, branch `feature/T-006-clear-panic`): after T-005
-  - From T-005's review: two front-sends run in reverse order, so a leftover Clear could run after a later Panic and end cleared. Jeff, 2026-12-06: the last tap wins (one pending-action slot and a single wake-up; task step 5). Also copy T-005's shape: decide the modal once, from `perform`'s result
+- [ ] **T-004**: Publish RC and release builds to GitHub Releases (`.docs/tasks/T-004-release-publishing.md`, branch `ci/T-004-release-publishing`): merged locally 2026-12-05; benched 2026-12-05; open until the first RC on GitHub, which waits for the WiFi fixes (Jeff, 2026-12-05; Panic Stop landed 2026-12-06)
 
 ## Planned projects (not yet decomposed; rolling wave)
 
 Jeff's list (2026-12-05), not necessarily in this order. Each gets a seam-discovery session when it starts.
 
-- **A: Intermittent server connection.** The Screen sometimes can't connect to the Server. Investigated 2026-12-05 by reading the code; no bench repro yet, no code change.
+- **A: Intermittent server connection.** The Screen sometimes can't connect to the Server. Investigated 2026-12-05 by reading the code; no bench repro yet, no code change. Bench setup today: the Screen points at the laptop's Server through socat (§ Completed projects, Panic Stop and Clear Panic).
   - **Main suspect: WiFi reconnect gives up for good.**
     - `wifi_controller.cpp:49-60` retries `esp_wifi_connect()` at most 5 times, back to back from the disconnect event. Then it shows red and never tries again; only Connect in settings or a reboot recovers.
     - `retryCount` resets only in `Connect()` (`:168`), not on `IP_EVENT_STA_GOT_IP`, so the 5 retries cover the whole power-on session, not each drop.
     - The bench never drops, which would explain why it doesn't reproduce there. In gateway mode the Pi is the access point and probably comes up well after the Screen, so powering both on together may use up the budget (unconfirmed).
   - **Why WiFi trouble reads as API trouble:**
-    - `isWifiConnected` stays true while reconnecting (amber); only the final give-up clears it (`main.cpp:388`). Presses during a reconnect are sent and fail.
+    - `isWifiConnected` stays true while reconnecting (amber); only the final give-up clears it (the `WIFI_DISCONNECTED` case in `uiUpdateTask`). Presses during a reconnect are sent and fail, and since T-006 the panic-state polls fail quietly too.
     - Every failure (WiFi down, wrong IP, Server off, timeout) shows the same "Failed to send script command".
   - **Ruled out: Server latency.** nginx serves `/api/` on port 80, and `runScript` queues and answers 200 at once (AstrOs.Server `api_server.ts:1467`). The Screen's default timeout is 5 s.
   - **Ranked lower:**
     - The freed `host` pointer (fixed by T-005, 2026-12-06): undefined behavior, but an IPv4 host is at most 15 characters, so its text sits in the dead temporary's small-string buffer, which nothing overwrites before `esp_http_client_init` `strdup`s it.
-    - `httpClient`'s strings are written by `uiUpdateTask` and the LVGL handlers and read by `wifiTask` without a lock. The window is tiny, and losing the race is more likely a crash than a failed request.
+    - `httpClient`'s strings are written by `uiUpdateTask` and the LVGL handlers and read by `wifiTask` without a lock. The window is tiny, and losing the race is more likely a crash than a failed request. Since T-006 the panic-state poll reads `apiKey` every 5 s, not only on a press: a key over 15 characters is heap-allocated, so `SetApiKey` from `lvglTask` can free what `set_header` is reading.
     - The default `WIFI_PS_MIN_MODEM` power save (unproven).
     - Router mode: fast scan joins the first matching access point, not the strongest, and never roams.
   - **Bench repro** (phone hotspot, serial monitor):
@@ -89,9 +79,13 @@ Jeff's list (2026-12-05), not necessarily in this order. Each gets a seam-discov
 - **StorageManager logs wrong things (E):** the SD card's capacity logs as 59 MB for a 30 GB card, and "No write access to /sdcard: errno 22" is logged although the write test that follows passes.
 - **A sync over 2 KB is cut off (A or E):** `MAX_HTTP_OUTPUT_BUFFER` is 2048 in `astros_http_client.cpp`. A longer response is truncated and saved to the SD card, and the Screen still says "Sync Complete". It may account for some "sync doesn't work" reports.
 - **API key logged in full:** three INFO lines in `main/httpclient/astros_http_client.cpp`, two in `SetApiKey` and one at the start of `SendSyncRequest`. Fits A or E.
-- **Panic dropped silently when `wifiQueue` is full** (T-005 review): if `xQueueSendToFront` times out after 500 ms, `onPanicStop` frees the message with no log or modal. Rare (10 items queued behind a slow request), but it's the safety control. Fits A or E.
+- **A dropped panic has no modal** (T-005 review; T-006 added the log): if `xQueueSendToFront` times out after 500 ms, `onPanicStop` empties `PanicSlot` and logs `Panic button dropped`, with no modal. Rare (10 items queued behind a slow request; a panic-state check can now hold one place), but it's the safety control. Fits A or E.
+  - T-006's reviewer suggests `wifiTask` drain the slot at the top of each loop (every 500 ms at most), so an undeliverable wake-up leaves its action for `wifiTask` instead of being cancelled. That changes the slot's protocol (CLAUDE.md's Panic button rule): Jeff to rule.
 - **Every response's modal covers Panic Stop** (T-005 review): `Script sent` and the others fill the screen (800×480), so stopping right after a script press takes two taps. Project B, designed with the hold or cooldown (Jeff, 2026-12-06): the full-screen modal also catches a stray tap after Panic Stop turns into Clear Panic.
-- **Double modals:** `httpSyncHandler` and `httpScriptHandler` post on `HTTP_EVENT_DISCONNECTED`, which can fire twice for one request, and the senders post again on a transport error. Fits A or E (T-005 decides its modal once, in `SendPanicStop`).
+- **Double modals:** `httpSyncHandler` and `httpScriptHandler` post on `HTTP_EVENT_DISCONNECTED`, which can fire twice for one request, and the senders post again on a transport error. Fits A or E (the panic requests decide their modal once, in `sendPanicPost`).
+- **A tap can send Clear on a button that still reads `panic stop`** (T-006 review): `CLICKED` reads `isPanicked` on release, so a poll that flips the state while the finger is down sends Clear. Most likely when two operators panic at once; the `Panic cleared` modal tells the operator. Project B, with the hold or cooldown: record the intent on `LV_EVENT_PRESSED`, or read a tap within about 300 ms of a flip as Stop.
+- **`CheckPanicState` reads the body whatever the status** (T-006 review): a non-200 with no Content-Length would wait out the 2 s read timeout, delaying a panic queued behind it. No Server route answers that way today. Read only on 200. Fits E.
+- **`sendNotConnectedMessage` over-reads** (seen on T-006's bench): it `memcpy`s 24 bytes from the 22-byte literal `"Not connected to wifi"`. `sendModalMessage` would fix it. Fits E.
 - **`sendToUiQueue` takes `char *`,** so every string literal passed to it warns (`-Wwrite-strings`). `const char *` would clear them. Fits E.
 - **For AstrOs.Server, not here** (T-005 review): `/panicStop` answers 200 after the serial link drops (only a skipped serial setup gives 503), so the Screen shows `Panic stop sent` though nothing reached the droid. Jeff to carry it to AstrOs.Server's backlog.
 - **Write down the Screen↔Server HTTP contract as a spec:** `GET /api/remotecontrolsync`, `GET /api/remotecontrol?id=…`, the `x-token` header (the panic route had already drifted: § Panic Stop and Clear Panic). A design-and-pin task, coordinated with AstrOs.Server's `PLAN.md`; likely A's first task.
@@ -119,10 +113,24 @@ Jeff's list (2026-12-05), not necessarily in this order. Each gets a seam-discov
 
 ## Completed projects
 
-(none yet)
+### Panic Stop and Clear Panic (catch-up with AstrOs.Server): done 2026-12-06
+
+Spec: `.docs/specs/20261205-1908-panic-stop-and-clear-design.md` (approved 2026-12-05). The Screen catches up with AstrOs.Server's panic routes (since `b59cac87`, 2026-04-08): Jeff's ruling, the Server is correct. Order: AstrOs.Server T-031 → T-005 → T-006. Each Screen bench needs a Server running T-031. On Jeff's bench that's the laptop's (`192.168.40.92`), and the Screen stays pointed at it until the Pi's Server (`.76`) gets a version with T-031. The Screen only uses port 80, so the laptop needs its port-80 bridge to the Server's 3000 (socat) running.
+
+- [x] **AstrOs.Server T-031**: accept the API key (`x-token`) on `/panicStop` and `/panicClear` (in that repo: `.docs/tasks/T-031-panic-routes-accept-api-key.md`): merged into its `develop` (PR #151). No Server tag includes it yet
+- [x] **T-005**: Send Panic Stop to the Server's `POST /api/panicStop` (`.docs/tasks/completed/T-005-panic-stop-route.md`). Also fixes the freed `host` pointer in every request, which may bear on project A. Done 2026-12-06: PR #3, merged as `9b8135a`
+  - Contract and spec corrected 2026-12-06 on Jeff's ruling to match reality. The 404 cutoff is commit `b59cac87`, not "v0.2.0": no Server release tag contains it. The 503 has two causes, an incompatible database or serial setup skipped at startup; a serial device that fails after startup still gets 200 (merged with PR #3)
+- [x] **T-006**: Clear panic from the Screen, like the web remote (`.docs/tasks/completed/T-006-clear-panic.md`). Done 2026-12-06: PR #4, merged as `7781de5`
+  - From T-005's review: two front-sends run in reverse order, so a leftover Clear could run after a later Panic and end cleared. Jeff, 2026-12-06: the last tap wins (`PanicSlot` and a single wake-up; CLAUDE.md's Panic button rule)
 
 ## Log
 
+- 2026-12-06: T-006 done (PR #4, merged as `7781de5`); Panic Stop and Clear Panic complete
+  - While the Server is panicked, the Panic button reads `clear panic` (the web remote's blue) and sends `POST /api/panicClear`. The button follows `GET /api/panicState`: polled every 5 s while WiFi is up, and checked on connect and after each panic or clear. Scripts are refused while panicked
+  - The last tap wins (Jeff's ruling): `PanicSlot` and one front-of-queue wake-up, so repeated taps send one request
+  - Bench (`1.0.0-dev.82`, laptop Server with T-031): `.docs/qa/panic-stop.md` cases 12–17 pass. The web UI's changes showed on the Screen in 1.3–1.6 s; the reconnect picked up a clear in 0.22 s. Case 17's reboot step is recorded on Jeff's word, with no reboot in the serial log
+  - The bench also found an SD boot loop: a card that fails to mount made ESP-IDF's cleanup assert (`mountSdCard` dropped `SDMMC_HOST_FLAG_DEINIT_ARG`). Quick-fixed on the branch on Jeff's call; `.docs/qa/local-build.md` case 15
+  - Fresh review: no code defects; QA timings and case 17 fixed. PR review (Copilot): `isWifiConnected` made atomic, since the poll reads it outside the lock. Minors and the slot-drain suggestion to Backlog
 - 2026-12-06: T-005 done (PR #3, merged as `9b8135a`)
   - Panic Stop sends `POST /api/panicStop` with `x-token`, goes to the front of `wifiQueue`, and decides its modal once. `panicFailureMessage` names 401, 404, 423, 500 and 503. The freed `host` pointer is fixed in all three requests
   - Contract amended on Jeff's ruling: cutoffs by commit (`b59cac87`), and the 503's two causes
