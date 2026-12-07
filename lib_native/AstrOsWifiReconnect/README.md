@@ -16,6 +16,10 @@ PURE, standard C++ only (`lib_native/README.md`). This lib makes every decision 
   - The *n*th failure since the last join, start or scan waits `kRetryWaitsMs[n-1]` (1, 2, 4, 8 s), then `kRetryWaitCapMs` (10 s) every time after.
   - A drop from `Connected` is failure 1. Nothing is used up: it retries forever.
 - **Its own disconnects:** the event after a `Disconnect` it returned is expected, so it is neither a failure nor a refusal. Then it does what the disconnect was for: connect, scan, or the next wait.
+- **Guards:** every step but `None` comes with a timer.
+  - A `Disconnect` with no event after `kDisconnectLimitMs` (5 s), or a `Scan` with no scan done after `kScanLimitMs` (15 s), is taken as done: the rules carry on as if the event had come.
+  - A late event after that costs at most one retry: a late disconnect counts as the next attempt's failure, and a late scan done is ignored.
+  - So while `Connecting` a timer is always running, and a lost event costs seconds, never a reboot.
 - **Lost IP:**
   - While `Connected`: disconnect, then rejoin from a 1 s wait.
   - Otherwise ignored: ESP-IDF sends it about 120 s after any drop.
@@ -38,12 +42,10 @@ PURE, standard C++ only (`lib_native/README.md`). This lib makes every decision 
 - **Timer first:** before any step other than `None`, stop the timer.
 - `Connect`: call `esp_wifi_connect()`, then start the timer for `timerMs` with `timerToken`. If the call fails, feed `OnConnectCallFailed()`.
 - `Wait`: start the timer for `timerMs` with `timerToken`.
-- `Disconnect`: call `esp_wifi_disconnect()`. If it fails, feed `OnDisconnectCallFailed()`.
-- `Scan`: start a non-blocking scan.
+- `Disconnect`: call `esp_wifi_disconnect()`, then start the timer for `timerMs` with `timerToken`. If the call fails, feed `OnDisconnectCallFailed()`.
+- `Scan`: start a non-blocking scan, then start the timer for `timerMs` with `timerToken`. If the scan fails to start, feed `OnScanDone()`.
 - **The flags,** whatever the step: report `State()` if `stateChanged`; show the modal if `passwordRefused`; store the key if `markProven`.
 - **Chaining:** each fed call returns an action, carried out the same way.
-
-A `Disconnect` starts no timer: the rules wait for its event, or for `OnDisconnectCallFailed()`. T-009's bench should confirm that each path that returns `Disconnect` gets its event.
 
 ## Not here
 

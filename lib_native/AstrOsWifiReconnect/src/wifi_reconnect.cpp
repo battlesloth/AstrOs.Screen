@@ -56,9 +56,10 @@ WifiAction WifiReconnect::BeginDisconnect(AfterDisconnect then)
     phase_ = Phase::Disconnecting;
     afterDisconnect_ = then;
     state_ = WifiLinkState::Connecting;
-    timerToken_ = 0;
     WifiAction action;
     action.step = WifiStep::Disconnect;
+    action.timerMs = kDisconnectLimitMs;
+    action.timerToken = NextToken();
     return action;
 }
 
@@ -66,9 +67,10 @@ WifiAction WifiReconnect::BeginScan(ScanThen then)
 {
     phase_ = Phase::Scanning;
     scanThen_ = then;
-    timerToken_ = 0;
     WifiAction action;
     action.step = WifiStep::Scan;
+    action.timerMs = kScanLimitMs;
+    action.timerToken = NextToken();
     return action;
 }
 
@@ -105,6 +107,24 @@ WifiAction WifiReconnect::Disconnected()
         return BeginScan(ScanThen::Connect);
     default:
         return BeginWait();
+    }
+}
+
+// The scan is over (its event came, it failed to start, or the guard fired): what comes after it.
+WifiAction WifiReconnect::ScanDone()
+{
+    switch (scanThen_)
+    {
+    case ScanThen::StayOff:
+        phase_ = Phase::Off;
+        return WifiAction{};
+    case ScanThen::StayConnected:
+        phase_ = Phase::Connected;
+        return WifiAction{};
+    case ScanThen::Reconnect:
+        return BeginDisconnect(AfterDisconnect::Connect);
+    default:
+        return BeginConnect();
     }
 }
 
@@ -176,19 +196,8 @@ WifiAction WifiReconnect::OnScanDone()
             {
                 return WifiAction{};
             }
-            switch (scanThen_)
-            {
-            case ScanThen::StayOff:
-                phase_ = Phase::Off;
-                return WifiAction{};
-            case ScanThen::StayConnected:
-                phase_ = Phase::Connected;
-                return WifiAction{};
-            case ScanThen::Reconnect:
-                return BeginDisconnect(AfterDisconnect::Connect);
-            default:
-                return BeginConnect();
-            }
+            timerToken_ = 0;
+            return ScanDone();
         });
 }
 
@@ -277,16 +286,23 @@ WifiAction WifiReconnect::OnTimer(uint32_t token)
                 return WifiAction{};
             }
             timerToken_ = 0;
-            if (phase_ == Phase::Waiting)
+            switch (phase_)
             {
+            case Phase::Waiting:
                 return BeginConnect();
+            case Phase::Attempting: // the attempt limit: abandon the attempt, counted as a failure
+                if (failures_ < UINT8_MAX)
+                {
+                    ++failures_;
+                }
+                return BeginDisconnect(AfterDisconnect::RetryWait);
+            case Phase::Disconnecting: // the guard: carry on as if our disconnect's event had come
+                return Disconnected();
+            case Phase::Scanning: // the guard: carry on as if the scan were done
+                return ScanDone();
+            default:
+                return WifiAction{};
             }
-            // The attempt limit: abandon the attempt, counted as a failure.
-            if (failures_ < UINT8_MAX)
-            {
-                ++failures_;
-            }
-            return BeginDisconnect(AfterDisconnect::RetryWait);
         });
 }
 

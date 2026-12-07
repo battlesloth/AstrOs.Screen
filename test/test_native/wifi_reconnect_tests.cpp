@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <ostream>
+#include <random>
 
 #include <wifi_reconnect.hpp>
 
@@ -586,4 +587,149 @@ TEST(WifiReconnect, RefusalReasonOnOurDisconnectDoesNotCount)
     EXPECT_EQ(a.step, WifiStep::Scan);
     EXPECT_FALSE(a.passwordRefused);
     EXPECT_NE(r.State(), WifiLinkState::Off);
+}
+
+// Guard timers (Contract amended by Jeff, 2026-12-07): a Disconnect or a Scan whose event never comes can't leave the
+// rules stuck.
+
+TEST(WifiReconnect, DisconnectGuardActsAsTheEvent)
+{
+    WifiReconnect r = Joined();
+    WifiAction disconnect = r.Start(false);
+    ASSERT_EQ(disconnect.step, WifiStep::Disconnect);
+    EXPECT_EQ(disconnect.timerMs, 5000u);
+    EXPECT_NE(disconnect.timerToken, 0u);
+    EXPECT_EQ(r.OnTimer(disconnect.timerToken).step, WifiStep::Connect); // no event came
+}
+
+TEST(WifiReconnect, AbandonWithNoDisconnectEventStillRetries)
+{
+    WifiReconnect r;
+    WifiAction connect = r.Start(true); // the attempt's own event was lost
+    WifiAction disconnect = r.OnTimer(connect.timerToken);
+    ASSERT_EQ(disconnect.step, WifiStep::Disconnect);
+    WifiAction wait = r.OnTimer(disconnect.timerToken); // and an idle station's disconnect posted none
+    EXPECT_EQ(wait.step, WifiStep::Wait);
+    EXPECT_EQ(wait.timerMs, 1000u);
+}
+
+TEST(WifiReconnect, LateDisconnectEventAfterTheGuardOnlyCostsARetry)
+{
+    WifiReconnect r = Joined();
+    WifiAction disconnect = r.Start(false);
+    ASSERT_EQ(r.OnTimer(disconnect.timerToken).step, WifiStep::Connect);
+    WifiAction wait = r.OnDisconnected(kAssocLeave); // ours, late: taken as the new attempt's failure
+    EXPECT_EQ(wait.step, WifiStep::Wait);
+    EXPECT_EQ(wait.timerMs, 1000u);
+    EXPECT_EQ(r.OnTimer(wait.timerToken).step, WifiStep::Connect);
+}
+
+TEST(WifiReconnect, ScanGuardActsAsScanDone)
+{
+    WifiReconnect joined = Joined();
+    WifiAction scan = joined.ScanRequested();
+    ASSERT_EQ(scan.step, WifiStep::Scan);
+    EXPECT_EQ(scan.timerMs, 15000u);
+    EXPECT_NE(scan.timerToken, 0u);
+    EXPECT_EQ(joined.OnTimer(scan.timerToken).step, WifiStep::None);
+    EXPECT_EQ(joined.State(), WifiLinkState::Connected);
+    EXPECT_EQ(joined.OnDisconnected(WifiReason::BeaconTimeout).timerMs, 1000u); // joined again, not still scanning
+
+    WifiReconnect waiting;
+    waiting.Start(true);
+    waiting.OnDisconnected(WifiReason::NoApFound);
+    WifiAction scan2 = waiting.ScanRequested();
+    EXPECT_EQ(waiting.OnTimer(scan2.timerToken).step, WifiStep::Connect);
+}
+
+TEST(WifiReconnect, LateScanDoneAfterTheGuardIsIgnored)
+{
+    WifiReconnect r;
+    r.Start(true);
+    r.OnDisconnected(WifiReason::NoApFound);
+    WifiAction scan = r.ScanRequested();
+    WifiAction connect = r.OnTimer(scan.timerToken);
+    ASSERT_EQ(connect.step, WifiStep::Connect);
+    EXPECT_EQ(r.OnScanDone().step, WifiStep::None);                      // late
+    EXPECT_EQ(r.OnTimer(connect.timerToken).step, WifiStep::Disconnect); // the attempt's limit still stands
+}
+
+// The carry-out rule: a scan that fails to start feeds OnScanDone() at once.
+TEST(WifiReconnect, FailedScanStartRecoversThroughScanDone)
+{
+    WifiReconnect r = Joined();
+    ASSERT_EQ(r.ScanRequested().step, WifiStep::Scan);
+    EXPECT_EQ(r.OnScanDone().step, WifiStep::None); // esp_wifi_scan_start() failed
+    EXPECT_EQ(r.State(), WifiLinkState::Connected);
+    EXPECT_EQ(r.Start(false).step, WifiStep::Disconnect); // presses work again
+}
+
+// The promise behind the guard timers: while Connecting, a timer is always running that moves the rules on, so no order
+// or loss of events can strand them. Random event sequences, carried out the way T-009's caller will.
+TEST(WifiReconnect, ConnectingAlwaysHasATimerThatMovesItOn)
+{
+    constexpr uint8_t kReasons[] = {
+        kAssocLeave,          WifiReason::FourWayHandshakeTimeout, WifiReason::BeaconTimeout, WifiReason::NoApFound,
+        WifiReason::AuthFail, WifiReason::HandshakeTimeout};
+    std::mt19937 rng(20261207); // fixed seed: the same sequences every run
+    for (int sequence = 0; sequence < 2000; ++sequence)
+    {
+        WifiReconnect r;
+        uint32_t timer = 0; // the running timer's token, 0 if none; every step but None replaces it
+        for (int event = 0; event < 60; ++event)
+        {
+            WifiAction a;
+            switch (rng() % 12)
+            {
+            case 0:
+                a = r.Start(true);
+                break;
+            case 1:
+                a = r.Start(false);
+                break;
+            case 2:
+                a = r.ScanRequested();
+                break;
+            case 3:
+                a = r.OnScanDone();
+                break;
+            case 4:
+                a = r.OnDisconnected(kReasons[rng() % std::size(kReasons)]);
+                break;
+            case 5:
+                a = r.OnGotIp();
+                break;
+            case 6:
+                a = r.OnLostIp();
+                break;
+            case 7:
+            case 8: // the timer fires
+            {
+                const uint32_t fired = timer;
+                timer = 0;
+                a = r.OnTimer(fired);
+                break;
+            }
+            case 9:
+                a = r.OnTimer(timer - 1); // a stale token
+                break;
+            case 10:
+                a = r.OnConnectCallFailed();
+                break;
+            default:
+                a = r.OnDisconnectCallFailed();
+                break;
+            }
+            if (a.step != WifiStep::None)
+            {
+                timer = a.timerToken;
+            }
+            if (r.State() == WifiLinkState::Connecting)
+            {
+                ASSERT_NE(timer, 0u) << "sequence " << sequence << ", event " << event;
+                WifiReconnect probe = r;
+                ASSERT_NE(probe.OnTimer(timer).step, WifiStep::None) << "sequence " << sequence << ", event " << event;
+            }
+        }
+    }
 }

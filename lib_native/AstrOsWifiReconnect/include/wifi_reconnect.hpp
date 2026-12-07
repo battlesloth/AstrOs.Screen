@@ -25,8 +25,8 @@ enum class WifiStep
 struct WifiAction
 {
     WifiStep step = WifiStep::None;
-    uint32_t timerMs = 0;         // Connect: the attempt limit; Wait: the wait
-    uint32_t timerToken = 0;      // Connect and Wait: hand back to OnTimer when the timer fires
+    uint32_t timerMs = 0;         // Connect: the attempt limit; Wait: the wait; Disconnect and Scan: the guard
+    uint32_t timerToken = 0;      // Connect, Wait, Disconnect and Scan: hand back to OnTimer when the timer fires
     bool stateChanged = false;    // State() differs from before this call: report it
     bool passwordRefused = false; // stopped on an unproven password: show the modal
     bool markProven = false;      // first join with an unproven password: store wifiProven = 1
@@ -44,11 +44,13 @@ namespace WifiReason // ESP-IDF's wifi_err_reason_t numbers; T-009 static_assert
     constexpr uint8_t NoApFoundInRssiThreshold = 212;
 } // namespace WifiReason
 
-// The design's values (spec § T-009, § T-010).
+// The design's values (spec § T-009, § T-010), and the guards on our own disconnects and scans.
 inline constexpr uint32_t kRetryWaitsMs[] = {1000, 2000, 4000, 8000}; // after failures 1 to 4 since a join or start
 inline constexpr uint32_t kRetryWaitCapMs = 10000;                    // from the fifth failure on
 inline constexpr uint32_t kAttemptLimitMs = 30000;                    // an attempt with no outcome is abandoned
-inline constexpr uint8_t kRefusalsToStop = 2;                         // an unproven password stops on the second
+inline constexpr uint32_t kDisconnectLimitMs = 5000; // our disconnect's event never came: carry on as if it had
+inline constexpr uint32_t kScanLimitMs = 15000;      // the scan-done event never came: carry on as if it had
+inline constexpr uint8_t kRefusalsToStop = 2;        // an unproven password stops on the second
 
 bool IsPasswordRefusal(uint8_t reason);
 
@@ -73,8 +75,8 @@ private:
         Attempting,    // esp_wifi_connect() in flight; the attempt limit's timer pending
         Waiting,       // the retry wait's timer pending
         Connected,     // got IP
-        Disconnecting, // our own esp_wifi_disconnect(): its event is expected, then afterDisconnect_
-        Scanning,      // a scan in flight, then scanThen_
+        Disconnecting, // our own esp_wifi_disconnect(): its event (or the guard) is expected, then afterDisconnect_
+        Scanning,      // a scan in flight: scan done (or the guard), then scanThen_
     };
     enum class AfterDisconnect : uint8_t
     {
@@ -100,6 +102,7 @@ private:
     WifiAction Failed();
     WifiAction Stopped();
     WifiAction Disconnected();
+    WifiAction ScanDone();
 
     Phase phase_ = Phase::Off;
     AfterDisconnect afterDisconnect_ = AfterDisconnect::RetryWait;

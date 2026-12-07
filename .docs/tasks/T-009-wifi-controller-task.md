@@ -15,7 +15,7 @@ This task gives `WifiController` its own task and queue (the design's approach C
 
 ## Contract (pinned — do not change)
 
-- **From T-008:** `wifi_reconnect.hpp` exactly as T-008's Contract states, and its carry-out rules (stop the timer before any step but `None`; `Connect` calls `esp_wifi_connect()` then starts the timer; a failed call feeds `OnConnectCallFailed()` / `OnDisconnectCallFailed()`; chained actions carried out the same way).
+- **From T-008:** `wifi_reconnect.hpp` exactly as T-008's Contract states, and its carry-out rules (stop the timer before any step but `None`; `Connect`, `Disconnect` and `Scan` make their call, then start the timer, as `Wait` does; a failed call feeds `OnConnectCallFailed()` / `OnDisconnectCallFailed()`, and a scan that fails to start feeds `OnScanDone()`; chained actions carried out the same way). T-008's Contract was amended on 2026-12-07 (Jeff) to give `Disconnect` and `Scan` their timers.
 - **`uiQueue` messages, unchanged in type and payload:** `WIFI_CONNECTING` (no payload), `WIFI_CONNECTED` (the gateway's IPv4 as a `malloc`'d string), `WIFI_DISCONNECTED` (no payload), `SSID_DETECTED` (a `malloc`'d SSID), `WIFI_SCAN_COMPLETED` (no payload). Their meaning sharpens: `WIFI_CONNECTING` is sent on entering `Connecting`, not per attempt.
 - **`wifiQueue` messages `SCAN_START` and `CONNECT`** (payload `"ssid:password"`) are unchanged here; T-010 changes `CONNECT`.
 - **Queue message ownership:** the producer `malloc`s and frees on a failed send; the consumer frees.
@@ -35,8 +35,9 @@ This task gives `WifiController` its own task and queue (the design's approach C
   - What `esp_wifi_connect()` does while joined.
   - The ways `esp_wifi_scan_start()` fails.
 
-  The rules wait for the event after each `Disconnect`, and for `SCAN_DONE` after each `Scan` (T-008 README).
+  Since T-008's guard timers, a missing event costs 5 s (a disconnect) or 15 s (a scan), not a reboot. These results say how often a guard would fire.
 - **Capture the timer token when the timer starts.** If the timer's ID is updated later (`vTimerSetTimerID`), the lower-priority timer service can post the new token for an old expiry, which would abandon a fresh attempt at once.
+- **The scan's guard.** When the timer fires with the `Scan` action's token while that scan is still in flight (no `SCAN_DONE` yet), the rules have moved on. Call `esp_wifi_scan_stop()` and post `WIFI_SCAN_COMPLETED`, so the spinner stops. A `SCAN_DONE` that comes after that frees its records (`esp_wifi_clear_ap_list()`) without posting them.
 - **Apply the network config right before each `esp_wifi_connect()`.** A press's `Connect` can come after a `Disconnect` or a scan.
 - **Take the gateway from every got IP.** A DHCP renewal while `Connected` returns `None` with no `stateChanged`.
 
