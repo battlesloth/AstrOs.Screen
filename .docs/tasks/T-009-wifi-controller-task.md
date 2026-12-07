@@ -28,6 +28,18 @@ This task gives `WifiController` its own task and queue (the design's approach C
   - `WifiLinkState WifiController::LinkState() const`: an atomic read, safe from any task. The controller task stores the new state before it posts the state message.
   - `isWifiConnected` is gone: every reader uses `wifiController.LinkState() == WifiLinkState::Connected`.
 
+## Notes from T-008's review (2026-12-07)
+
+- **Bench these, and record each result:**
+  - What `esp_wifi_disconnect()` returns on an idle station, and whether it posts `WIFI_EVENT_STA_DISCONNECTED`.
+  - What `esp_wifi_connect()` does while joined.
+  - The ways `esp_wifi_scan_start()` fails.
+
+  The rules wait for the event after each `Disconnect`, and for `SCAN_DONE` after each `Scan` (T-008 README).
+- **Capture the timer token when the timer starts.** If the timer's ID is updated later (`vTimerSetTimerID`), the lower-priority timer service can post the new token for an old expiry, which would abandon a fresh attempt at once.
+- **Apply the network config right before each `esp_wifi_connect()`.** A press's `Connect` can come after a `Disconnect` or a scan.
+- **Take the gateway from every got IP.** A DHCP renewal while `Connected` returns `None` with no `stateChanged`.
+
 ## Task
 
 1. **The controller** (`main/wifi_controller/`):

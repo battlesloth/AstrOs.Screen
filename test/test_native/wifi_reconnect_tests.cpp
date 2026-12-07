@@ -533,3 +533,57 @@ TEST(WifiReconnect, ProvenNeverStops)
         ASSERT_NE(r.State(), WifiLinkState::Off) << "failure " << i + 1;
     }
 }
+
+// From the final review: rules the task names that no test pinned.
+
+TEST(WifiReconnect, ConnectPressFromProvenNetworkIsUnproven)
+{
+    WifiReconnect r = Joined(true);
+    ASSERT_EQ(r.Start(false).step, WifiStep::Disconnect);
+    ASSERT_EQ(r.OnDisconnected(kAssocLeave).step, WifiStep::Connect);
+    WifiAction wait = r.OnDisconnected(WifiReason::FourWayHandshakeTimeout);
+    ASSERT_EQ(wait.step, WifiStep::Wait);
+    r.OnTimer(wait.timerToken);
+    WifiAction a = r.OnDisconnected(WifiReason::HandshakeTimeout);
+    EXPECT_TRUE(a.passwordRefused);
+    EXPECT_EQ(r.State(), WifiLinkState::Off);
+}
+
+TEST(WifiReconnect, ConnectPressFromProvenNetworkMarksTheNewPasswordProven)
+{
+    WifiReconnect r = Joined(true);
+    r.Start(false);
+    r.OnDisconnected(kAssocLeave);
+    EXPECT_TRUE(r.OnGotIp().markProven);
+}
+
+TEST(WifiReconnect, StaleAttemptTimerAfterConnectPressIsIgnored)
+{
+    WifiReconnect r;
+    uint32_t attempt = r.Start(true).timerToken;
+    ASSERT_EQ(r.Start(false).step, WifiStep::Disconnect);
+    EXPECT_EQ(r.OnTimer(attempt).step, WifiStep::None); // already queued when the press came
+    EXPECT_EQ(r.OnDisconnected(kAssocLeave).step, WifiStep::Connect);
+}
+
+TEST(WifiReconnect, StaleAttemptTimerAfterScanRequestIsIgnored)
+{
+    WifiReconnect r;
+    uint32_t attempt = r.Start(true).timerToken;
+    ASSERT_EQ(r.ScanRequested().step, WifiStep::Disconnect);
+    EXPECT_EQ(r.OnTimer(attempt).step, WifiStep::None);
+    EXPECT_EQ(r.OnDisconnected(kAssocLeave).step, WifiStep::Scan);
+}
+
+TEST(WifiReconnect, RefusalReasonOnOurDisconnectDoesNotCount)
+{
+    WifiReconnect r;
+    r.Start(false);
+    WifiAction wait = r.OnDisconnected(WifiReason::FourWayHandshakeTimeout); // refusal 1
+    ASSERT_EQ(r.OnTimer(wait.timerToken).step, WifiStep::Connect);
+    ASSERT_EQ(r.ScanRequested().step, WifiStep::Disconnect);
+    WifiAction a = r.OnDisconnected(WifiReason::FourWayHandshakeTimeout); // ours, whatever its reason
+    EXPECT_EQ(a.step, WifiStep::Scan);
+    EXPECT_FALSE(a.passwordRefused);
+    EXPECT_NE(r.State(), WifiLinkState::Off);
+}

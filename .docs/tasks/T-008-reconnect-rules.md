@@ -172,12 +172,12 @@ public:
 - [x] Mutants for the tests that pass on arrival: each of the seven caught its mutant (see Results)
 - [x] Lib README (what it decides; the carry-out rules), `lib_native/README.md` row, CLAUDE.md, `pr-validation.md` counts (one count, in case 11)
 - [x] `./idf.sh build` and `git status --porcelain`; purity; clang-format
-- [ ] Final review (fresh reviewer) and its fixes
+- [x] Final review (fresh reviewer, Opus; "with fixes") and its in-scope fixes; two Contract questions raised with Jeff
 - [ ] On GitHub: the PR's four checks
 - [ ] Done (on `develop` after the merge): task file to `completed/`, `PLAN.md` checkbox, Status and Log
 
 **Rulings** (builder decisions the task leaves open; each pinned by a test):
-- **Seven tests beyond the task's 32**, so the count is 39, plus T-007's nine, making 48. They pin event/phase pairs the task leaves open, which T-009 will feed:
+- **Seven tests beyond the task's 32**, plus five more from the final review (below), so the count is 44, plus T-007's nine, making 53. They pin event/phase pairs the task leaves open, which T-009 will feed:
   - `ConnectPressWhileDisconnectingConnectsAfterTheEvent`
   - `DisconnectWhileWaitingIsIgnored`
   - `GotIpOutsideAnAttemptIsIgnored`
@@ -190,7 +190,10 @@ public:
 - **A Connect press during a scan reports `Connecting` at once:** `stateChanged` is set on the `Start` that returns `None`. Cost if wrong: the amber shows a scan later.
 - **A drop or lost IP during a connected scan rejoins at once when the scan ends** (a lost IP disconnects first), not from a 1 s wait. The design says the first attempt after a scan goes at once. Cost if wrong: up to 1 s sooner.
 - **A scan request during one of our own disconnects survives a later Connect press:** scan, then connect. Cost if wrong: none.
-- **Stray events are ignored:** a disconnect with no attempt in flight (waiting, off, or scanning while not joined), and got IP outside an attempt. ESP-IDF sends one disconnect per attempt. Cost if wrong: none, since no attempt is in flight to fail.
+- **Stray events are ignored:** a disconnect with no attempt in flight (waiting, off, or scanning while not joined), and got IP outside an attempt. ESP-IDF sends one disconnect per attempt.
+  - Cost if wrong, for a stray disconnect: none, since no attempt is in flight to fail.
+  - Cost if wrong, for a got IP while waiting (corrected after the final review): under an event race the Screen sits amber while actually joined, refusing presses, until the link drops. The race: a press during an attempt that has just failed; both that failure's event and our own disconnect's event arrive; the attempt joins anyway.
+  - Accepting got IP while waiting would trade that for a possible false green. Which is safer depends on ESP-IDF behavior nobody has measured yet, so it stays as is, for T-009's bench (Notes from T-008's review, in T-009's task file).
 - **`NewStartResetsRefusals` needs the retry's `OnTimer` before its last refusal,** because a refusal while waiting would be a stray. The task's other tests say "each after its OnTimer". Cost if wrong: none.
 - **Verification's "plus T-007's six" is nine now:** T-007's final review added suite `NativeBuild`.
 
@@ -211,3 +214,30 @@ public:
   - `ProvenNeverStops`: refusals count for a proven password.
 - `./idf.sh build` passes. ESP-IDF lists `AstrOsWifiReconnect` as a component and compiles it with no warnings. `main.bin` is still 1,778,080 bytes: the lib is unused until T-009. `git status` is clean afterwards (no `sdkconfig` change).
 - Purity OK. clang-format 18.1.8 is clean on the three new C++ files.
+
+**Final review** (a fresh reviewer, on Opus; verdict "with fixes"). It ran the suite, the purity check, and scratch scenario tests and mutants in a throwaway worktree.
+- **Fixed (Important 3): rules the task names that no test pinned.** Five tests now pin them. Each passes on the real code and failed against a mutant that breaks its rule:
+  - `ConnectPressFromProvenNetworkIsUnproven` and `ConnectPressFromProvenNetworkMarksTheNewPasswordProven` (T-010's central case). Mutant: `Start` never un-proves.
+  - `StaleAttemptTimerAfterConnectPressIsIgnored` and `StaleAttemptTimerAfterScanRequestIsIgnored`. Mutant: `BeginDisconnect` keeps the attempt's timer.
+  - `RefusalReasonOnOurDisconnectDoesNotCount`. Mutant: our own disconnect counts refusals.
+
+  The suite is now 53/53.
+- **Raised with Jeff, not changed (Contract changes):**
+  - Important 1: a scan that never starts (`esp_wifi_scan_start()` fails) leaves the rules waiting for a `SCAN_DONE` that never comes, and presses are ignored until a reboot. The carry-out rules give `Scan` no failed-call input. `OnScanDone()` already works as one.
+  - Important 2: `Disconnect` and `Scan` have no guard timer. A lost event, or an idle station's disconnect posting none, leaves the rules stuck.
+- **Ruling:** `ConnectPressWhileWaiting` runs three failures where the task says "after one failure". It stands, because it also pins that the press resets the waits.
+- **Deferred minors:**
+  - No test pins that a scan resets the waits in the attempt and our-disconnect cases.
+  - No test pins that a disconnect during a scan begun while not joined is ignored.
+  - `BeginWait()` indexes `kRetryWaitsMs[failures_ - 1]`. Every path has `failures_ >= 1` today; a clamp would guard a future one.
+  - The README's `Connecting` list leaves out a scan that will connect or reconnect when it ends.
+- **The reviewer's declined-to-judge list stands:**
+  - The refusal reasons: T-010's bench.
+  - Repeated `esp_wifi_connect()` errors retry forever: the Contract makes a call failure a failure.
+  - The amber shows a scan early on a press: cosmetic.
+  - The scan rulings.
+  - The reserved-identifier include guard: the repo's convention.
+  - `PrintTo` linkage.
+  - ESP-IDF's own behavior: T-009's bench.
+  - Out-of-scope wiring.
+  - `./idf.sh`: run by the executor.
