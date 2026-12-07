@@ -1,12 +1,13 @@
-# QA: PR validation and formatting
+# QA: PR validation, formatting and native tests
 
-Covers `.github/workflows/pr-validation.yml`, `scripts/check-format.sh` and `.githooks/pre-commit` (T-003). Run it after any change to those, `.clang-format`, or the pinned clang-format version.
+Covers `.github/workflows/pr-validation.yml`, `scripts/check-format.sh` and `.githooks/pre-commit` (T-003), and the native unit tests (T-007): `scripts/native-tests.sh`, `scripts/check-native-purity.sh` and `test/CMakeLists.txt`. Run it after any change to those, `.clang-format`, the pinned clang-format version or the pinned googletest.
 
 ## Preconditions
 
 - clang-format 18.1.8: `~/.platformio/penv/bin/clang-format --version`, or `pip install 'clang-format==18.1.8'`.
 - The hook active in your clone: `git config core.hooksPath .githooks`.
-- For cases 4–6: push access to GitHub and a PR targeting `develop`. A throwaway branch works, closed without merging after case 6, so nothing needs a force push.
+- For cases 4–6, 13 and 14: push access to GitHub and a PR targeting `develop`. A throwaway branch works, closed without merging at the end, so nothing needs a force push.
+- For cases 11–17: the host's g++ and cmake 3.24 or later (`$CMAKE`, else on `PATH`, else `~/.platformio/packages/tool-cmake/bin/cmake`), and network for the first run, which downloads googletest.
 
 ## Test cases
 
@@ -28,7 +29,7 @@ Covers `.github/workflows/pr-validation.yml`, `scripts/check-format.sh` and `.gi
 ### 4. PR checks pass
 1. Push a branch and open a PR to `develop`. For a throwaway, one empty commit is enough (`git commit --allow-empty`).
 
-**Expected:** `Build (ESP-IDF v5.2.2 container)`, `clang-format (changed files)` and `Build-script unit tests` are green. The build log has `-- App "main" version: 1.0.0-dev.N` (not `-dev.0`: that would mean git failed inside the container). N is one more than the branch tip's `git rev-list --count`, because GitHub builds the PR's merge commit.
+**Expected:** `Build (ESP-IDF v5.2.2 container)`, `clang-format (changed files)`, `Build-script unit tests` and `Native unit tests` are green. The native job's log ends with `100% tests passed, 0 tests failed out of N` (9 as of T-007). The build log has `-- App "main" version: 1.0.0-dev.N` (not `-dev.0`: that would mean git failed inside the container). N is one more than the branch tip's `git rev-list --count`, because GitHub builds the PR's merge commit.
 
 ### 5. A misformatted file fails `format`
 1. On the PR branch, commit a misformatted line in a `main/` file with `git commit --no-verify` (with the hook active, a plain commit would fix the line), and push.
@@ -61,3 +62,70 @@ Covers `.github/workflows/pr-validation.yml`, `scripts/check-format.sh` and `.gi
 1. `scripts/check-format.sh no-such-ref HEAD`
 
 **Expected:** `check-format: not a commit or tree: no-such-ref` on stderr, exit status 2.
+
+## Native unit tests (T-007)
+
+### 11. The native tests pass, from any directory
+1. `scripts/native-tests.sh` from the repo root.
+2. `cd main && ../scripts/native-tests.sh`
+
+**Expected:** each run ends with `100% tests passed, 0 tests failed out of 9` (suites `PanicSlot` and `NativeBuild`), exit status 0. Configure output stays hidden unless configure fails. The build goes to `build-native/` (gitignored).
+
+### 12. The purity guard passes
+1. `scripts/check-native-purity.sh`
+
+**Expected:** `lib_native purity OK`, exit status 0.
+
+### 13. A failing test fails `Native unit tests`
+1. On the PR branch, in `test/test_native/panic_slot_tests.cpp`'s `FirstTapAsksForWakeUp`, change `EXPECT_TRUE` to `EXPECT_FALSE`. Commit and push.
+
+**Expected:**
+- `Native unit tests` goes red. Its log shows `PanicSlot.FirstTapAsksForWakeUp ...***Failed`, `89% tests passed, 1 tests failed out of 9` and `The following tests FAILED:`.
+- The other three checks stay green.
+- Locally, `scripts/native-tests.sh` prints the same and exits 8.
+
+Drop the commit and force-push; it goes green.
+
+### 14. An ESP-IDF include fails `Native unit tests`
+1. On the PR branch, add `#include <esp_log.h>` below `#include <atomic>` in `lib_native/AstrOsPanicSlot/include/panic_slot.hpp`. Commit and push.
+
+**Expected:**
+- `Native unit tests` goes red at its `Check lib_native purity` step, which prints:
+  - `…/lib_native/AstrOsPanicSlot/include/panic_slot.hpp:5:#include <esp_log.h>`
+  - then `check-native-purity: lib_native/ must stay PURE (standard C++ only); move ESP-IDF code out (lines above)`
+
+  The test step is skipped.
+- `Build` stays green: the firmware has the header (`main.cpp` already includes it). That's exactly why the guard exists.
+- Locally, `scripts/check-native-purity.sh` prints the same and exits 1.
+
+Drop the commit and force-push, or close a throwaway PR without merging and delete its branch.
+
+### 15. A `try`/`catch` fails the native build, as it fails the firmware's
+1. Create `test/test_native/zz_probe_tests.cpp` containing:
+   ```cpp
+   #include <string>
+   int parse(const char *s) { try { return std::stoi(s); } catch (...) { return -1; } }
+   ```
+2. `scripts/native-tests.sh`, then delete the file.
+
+**Expected:** the build stops at `zz_probe_tests.cpp:2:64: error: exception handling disabled, use ‘-fexceptions’ to enable`, exit status 2. (Before T-007's final review, this compiled on the host.)
+
+### 16. No cmake, or one older than 3.24
+1. On a host with no cmake in `/usr/bin`: `PATH=/usr/bin:/bin HOME=/nonexistent bash scripts/native-tests.sh`
+2. With an old cmake (`python3 -m venv /tmp/c322 && /tmp/c322/bin/pip install 'cmake==3.22.6'`): `CMAKE=/tmp/c322/bin/cmake scripts/native-tests.sh`
+
+**Expected:**
+1. `native-tests: cmake 3.24+ not found; pip install cmake (or apt on Ubuntu 24.04+), or set CMAKE`, exit status 2.
+2. The configure log is printed, with `CMake 3.24 or higher is required.  You are running version 3.22.6`, exit status 1.
+
+A following run with a good cmake passes in the same `build-native/`.
+
+### 17. Offline
+1. With `build-native/` from an earlier run, go offline (or run `unshare -rn scripts/native-tests.sh`).
+2. Still offline: `rm -rf build-native`, then run it again.
+
+**Expected:**
+1. It passes as in case 11; googletest is cached in `build-native/_deps`.
+2. It exits 1 and prints the configure log, which includes `error: downloading 'https://github.com/google/googletest/releases/download/v1.17.0/googletest-1.17.0.tar.gz' failed`.
+
+Back online, it passes.

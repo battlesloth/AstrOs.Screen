@@ -12,7 +12,7 @@
 #include "scripts/astros_script.hpp"
 #include "httpclient/astros_http_client.hpp"
 #include "utility/astros_string_util.hpp"
-#include "utility/panic_slot.hpp"
+#include <panic_slot.hpp>
 
 #include <atomic>
 

@@ -35,6 +35,10 @@ execute_process(
 string(REPLACE "\n" ";" version_deps "${version_deps}")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${version_deps})
 
+# PURE libs (lib_native/README.md): each subdirectory is an ESP-IDF component. The native tests build the same
+# sources for the host (test/CMakeLists.txt, scripts/native-tests.sh).
+set(EXTRA_COMPONENT_DIRS "${CMAKE_CURRENT_LIST_DIR}/lib_native")
+
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 
 add_definitions(
