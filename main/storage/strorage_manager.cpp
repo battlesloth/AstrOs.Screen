@@ -64,7 +64,13 @@ esp_err_t AstrOsStorageManager::Init()
 
     ESP_LOGI(TAG, "Mounting SD Card");
 
-    return this->mountSdCard();
+    // Not fatal: uiUpdateTask shows "SD Card error", and the Screen runs on its default scripts.
+    if (this->mountSdCard() != ESP_OK)
+    {
+        ESP_LOGE(TAG, "SD card not mounted; continuing without it");
+    }
+
+    return ESP_OK;
 }
 
 bool AstrOsStorageManager::saveServiceConfig(svc_config_t config)
@@ -171,9 +177,9 @@ esp_err_t AstrOsStorageManager::mountSdCard()
 
     ESP_LOGI(TAG, "Using SPI peripheral");
 
+    // Keep the default flags: without SDMMC_HOST_FLAG_DEINIT_ARG, a failed mount's cleanup calls
+    // sdspi_host_remove_device with no handle and aborts.
     sdmmc_host_t host = SDSPI_HOST_DEFAULT();
-
-    host.flags = SDMMC_HOST_FLAG_SPI;
     host.max_freq_khz = SDMMC_FREQ_DEFAULT;
 
     auto dma_chan = SPI_DMA_CH_AUTO;

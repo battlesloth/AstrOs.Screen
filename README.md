@@ -2,14 +2,14 @@
 This project is for a portable touch screen remote to trigger animations for [AstrOs](https://github.com/battlesloth/AstrOs.Server). It syncs with the configurations on the AstrOs Remote web page.
 
 ## Requirements
-- Panic Stop needs an AstrOs.Server that accepts the Screen's API key on its panic routes (AstrOs.Server T-031). No Server release includes it yet, so run AstrOs.Server's `develop` until one does.
+- Panic Stop and Clear Panic need an AstrOs.Server that accepts the Screen's API key on its panic routes (AstrOs.Server T-031). No Server release includes it yet, so run AstrOs.Server's `develop` until one does.
 
 ## Main Screen
 
 ![AstrOs Screen Main](https://github.com/battlesloth/AstrOs.Screen/blob/main/.readme_files/AstrOsMain.jpg)
 
 - The Arrow keys at the top change the current page of buttons.
-- The "Panic Stop" Button tiggers all animations to hault immedaitely.
+- The "Panic Stop" Button tiggers all animations to hault immedaitely. While the Server is in panic stop (from the Screen or the web UI), the button turns blue and reads "Clear Panic": tap it to re-enable the scripts. The Screen refuses script buttons until then.
 - The round indicator to the left of the "Panic Stop" indicates WiFi connection status (green for connected, red for disconnected).
 - The gear button to the right of the "Panic Stop" opens the setting screen.
 - The 9 buttons in the grid correspond to the AstrOs animation scripts configured in the AstrOs Server Screen Configuration page.
