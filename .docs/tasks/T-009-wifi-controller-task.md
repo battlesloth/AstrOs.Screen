@@ -108,11 +108,11 @@ This task gives `WifiController` its own task and queue (the design's approach C
 
 <!-- Added when work STARTS, not at authoring time. Check off + commit as work proceeds. -->
 
-- [ ] Branch `feature/T-009-wifi-controller-task` off `develop` at `083b11c`
-- [ ] The controller (`main/wifi_controller/`): queue, event handler, timer, task loop carrying out T-008's actions, scan, Connect command, reason `static_assert`s; the old API removed
-- [ ] `main.cpp`: `wifiControllerTask` created after `Init`; `LinkState()` replaces `isWifiConnected`; `Scan()` and `Connect(ssid, pass, true)`
-- [ ] `./idf.sh build` and `git status --porcelain`; native tests; purity; clang-format; the `portMAX_DELAY` count
-- [ ] CLAUDE.md § Architecture; `.docs/qa/server-connection.md` (design § QA cases 1–4 and 6–9)
+- [x] Branch `feature/T-009-wifi-controller-task` off `develop` at `083b11c`
+- [x] The controller (`main/wifi_controller/`): queue, event handler, timer, task loop carrying out T-008's actions, scan, Connect command, reason `static_assert`s; the old API removed
+- [x] `main.cpp`: `wifiControllerTask` created after `Init`; `LinkState()` replaces `isWifiConnected`; `Scan()` and `Connect(ssid, pass, true)`
+- [x] `./idf.sh build` and `git status --porcelain`; native tests; purity; clang-format; the `portMAX_DELAY` count
+- [x] CLAUDE.md § Architecture; `.docs/qa/server-connection.md` (design § QA cases 1–4 and 6–9)
 - [ ] Bench (Jeff): cases 1, 2, 4, 6, 7, 8 and 9, and the panic-poll criterion, with drop, return and green times
 - [ ] Bench: the three ESP-IDF behaviors from T-008's review, recorded
 - [ ] Final review (fresh reviewer, Opus) and its fixes
