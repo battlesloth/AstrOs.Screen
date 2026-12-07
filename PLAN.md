@@ -5,10 +5,8 @@ Workflow rules: `CLAUDE.md` (Workflow section). Rationale and templates: `.docs/
 ## Status
 
 Active:  WiFi that recovers by itself (A): T-007 and T-008 done; T-009–T-011 to go (§ WiFi that recovers by itself (A)). Release pipeline (C): T-001–T-003 done; T-004 held on purpose (Next)
-Now:     T-009 (the WiFi controller task), in its own session; start from its task file's "Notes from T-008's review". Jeff:
-         - rule on the purity-guard pattern (T-007's deferred minors) and on the checkout-path `sdkconfig` order (Backlog);
-         - rule on the slot-drain suggestion (Backlog, "A dropped panic has no modal"), and delete `ci/T-003-github-check` on GitHub (the local copy is gone)
-Next:    T-010 / T-011, then maybe B (UI speed). The first `develop` → `main` merge, which publishes `v1.0.0-RC.1` and closes T-004, waits until A lands (Jeff, 2026-12-05). Jeff also rules on the release guards (Backlog)
+Now:     T-009 (the WiFi controller task), in its own session; start from its task file's "Notes from T-008's review". Also a quick fix: close the purity check's gaps (Jeff, 2026-12-07). Jeff: delete `ci/T-003-github-check` on GitHub (the local copy is gone)
+Next:    T-010 / T-011, and the standalone T-012 and T-013 (T-013 before the first `develop` → `main` merge), then maybe B (UI speed). The first `develop` → `main` merge, which publishes `v1.0.0-RC.1` and closes T-004, waits until A lands (Jeff, 2026-12-05).
 Blocked: none (`develop` is pushed and protected like AstrOs.ESP's)
 Last:    2026-12-07: T-008 done (PR #6, merged as `c8e4ab5`). Every WiFi reconnect decision is pure code with 51 native tests, plus guard timers at Jeff's ruling. Earlier the same day, T-007 done (PR #5), and project A designed and split into T-007–T-011
 
@@ -100,20 +98,18 @@ Jeff's list (2026-12-05), not necessarily in this order. Each gets a seam-discov
 
 ## Standalone tasks
 
-(none yet)
+Decided by Jeff, 2026-12-07; task files still to write.
+
+- [ ] **T-012**: A Panic Stop the WiFi queue can't take is sent anyway, never dropped. After T-009 (they touch different code, so the order can change).
+  - Today, if `xQueueSendToFront` times out after 500 ms (10 items queued behind a slow request), `onPanicStop` empties `PanicSlot` and logs `Panic button dropped`, with no modal: the operator thinks the droid stopped.
+  - Jeff's ruling (T-006 reviewer's suggestion): `wifiTask` takes the slot at the top of each loop (at least every 500 ms), and a wake-up that can't be queued leaves its action in the slot instead of cancelling it. It goes out as soon as the current request finishes, ahead of the queued scripts; the last tap still wins.
+  - It changes CLAUDE.md's Panic button rule.
+- [ ] **T-013**: Release-pipeline guards. Before the first `develop` → `main` merge. Jeff chose all three:
+  - `next_tag.py rc` refuses when `v<VERSION>` is already released, i.e. `VERSION` wasn't bumped after a cut.
+  - `next_tag.py release` checks that the branch's X.Y equals `VERSION`'s, so a typo in the branch name can't publish a release.
+  - `version_gen.py` validates `VERSION` (`X.Y.Z`, read as `utf-8-sig`), so a bad bump fails in PR validation, not at the next RC.
 
 ## Backlog (unscheduled candidates)
-
-- **`sdkconfig`'s menu order depends on the checkout path** (found during T-007's QA, 2026-12-07).
-  - **The cause:** component manager 1.5.2 (`core.py`) writes the managed components by iterating a `set`. Even with `PYTHONHASHSEED=0`, a checkout at another path (a second clone, a worktree) can list `lvgl` before `esp_lcd_touch`, which moves `ESP LCD TOUCH` in `sdkconfig`.
-  - **The proof:** swapping trees between two worktree paths: `develop` reorders at one path, and T-007's tree stays clean at the other.
-  - **The effect:** no value changes, so the firmware doesn't change. The risk is someone committing the reorder. CI never commits, so it doesn't matter there.
-  - **The options:**
-    - mount the project at a fixed container path in `idf.sh` (the cost: `compile_commands.json` gets container paths, which breaks host clangd);
-    - a newer component manager, if it sorts;
-    - live with it, as CLAUDE.md now says.
-
-    Jeff to rule.
 
 - **GT911 pin:** `esp_lcd_touch_gt911 ~1.1.3` and `esp_lcd_touch ~1.1.2` stay until `components/WZ8048C050` moves from the legacy I2C driver to `driver/i2c_master.h` (the boot log already warns). Fits B or E; needs a bench check.
 - **StorageManager logs wrong things (E):** the SD card's capacity logs as 59 MB for a 30 GB card, and "No write access to /sdcard: errno 22" is logged although the write test that follows passes.
@@ -122,14 +118,13 @@ Jeff's list (2026-12-05), not necessarily in this order. Each gets a seam-discov
 - **Router mode joins the first matching access point** (fast scan), not the strongest, and never roams (left out of A by design).
 - **A sync over 2 KB is cut off (E):** `MAX_HTTP_OUTPUT_BUFFER` is 2048 in `astros_http_client.cpp`. A longer response is truncated and saved to the SD card, and the Screen still says "Sync Complete". It may account for some "sync doesn't work" reports.
 - **API key logged in full:** three INFO lines in `main/httpclient/astros_http_client.cpp`, two in `SetApiKey` and one at the start of `SendSyncRequest`. Fits E (left out of A by design).
-- **A dropped panic has no modal** (T-005 review; T-006 added the log): if `xQueueSendToFront` times out after 500 ms, `onPanicStop` empties `PanicSlot` and logs `Panic button dropped`, with no modal. Rare (10 items queued behind a slow request; a panic-state check can now hold one place), but it's the safety control. Fits E (left out of A by design).
-  - T-006's reviewer suggests `wifiTask` drain the slot at the top of each loop (every 500 ms at most), so an undeliverable wake-up leaves its action for `wifiTask` instead of being cancelled. That changes the slot's protocol (CLAUDE.md's Panic button rule): Jeff to rule.
 - **Every response's modal covers Panic Stop** (T-005 review): `Script sent` and the others fill the screen (800×480), so stopping right after a script press takes two taps. Project B, designed with the hold or cooldown (Jeff, 2026-12-06): the full-screen modal also catches a stray tap after Panic Stop turns into Clear Panic.
 - **Double modals:** `httpSyncHandler` and `httpScriptHandler` post on `HTTP_EVENT_DISCONNECTED`, which can fire twice for one request, and the senders post again on a transport error (the panic requests decide their modal once, in `sendPanicPost`). T-011 fixes it.
 - **A tap can send Clear on a button that still reads `panic stop`** (T-006 review): `CLICKED` reads `isPanicked` on release, so a poll that flips the state while the finger is down sends Clear. Most likely when two operators panic at once; the `Panic cleared` modal tells the operator. Project B, with the hold or cooldown: record the intent on `LV_EVENT_PRESSED`, or read a tap within about 300 ms of a flip as Stop.
 - **`CheckPanicState` reads the body whatever the status** (T-006 review): a non-200 with no Content-Length would wait out the 2 s read timeout, delaying a panic queued behind it. No Server route answers that way today. Read only on 200. Fits E.
 - **`sendNotConnectedMessage` over-reads** (seen on T-006's bench): it `memcpy`s 24 bytes from the 22-byte literal `"Not connected to wifi"`. T-011 removes the function.
 - **`sendToUiQueue` takes `char *`,** so every string literal passed to it warns (`-Wwrite-strings`). `const char *` would clear them. Fits E.
+- **For AstrOs.ESP, not here** (found in T-007's review): ESP's `native-purity` job uses the same include pattern as the Screen's check, so it has the same gaps (no `sdkconfig.h`, `soc/`, `hal/`, `lwip/`, `mbedtls/`; `# include` with a space). The Screen closes them in a quick fix (Jeff, 2026-12-07); carry it to ESP if wanted.
 - **For AstrOs.Server, not here** (T-005 review): `/panicStop` answers 200 after the serial link drops (only a skipped serial setup gives 503), so the Screen shows `Panic stop sent` though nothing reached the droid. Jeff to carry it to AstrOs.Server's backlog.
 - **Write down the Screen↔Server HTTP contract as a spec:** `GET /api/remotecontrolsync`, `GET /api/remotecontrol?id=…`, the `x-token` header (the panic route had already drifted: § Panic Stop and Clear Panic). A design-and-pin task, coordinated with AstrOs.Server's `PLAN.md` (not on A's path: A changes no request).
 - **Script JSON parsing as a PURE lib:** a later `lib_native/` candidate. It needs cJSON on the host (the native tests themselves arrived with T-007).
@@ -139,10 +134,6 @@ Jeff's list (2026-12-05), not necessarily in this order. Each gets a seam-discov
 - **A WZ8048C070 (7") build:** `main.cpp` hardcodes the C050 driver. A second variant would be `wz8048c070` in the artifact names.
 - **Show the firmware version on the settings screen** (needs a UI change; today it's only in the boot log).
 - **`sdkconfig.old` is tracked** (as in AstrOs.ESP); it probably shouldn't be.
-- **Release-pipeline guards that change a pinned contract (Jeff to decide; final review 2026-12-05):**
-  - `next_tag.py rc` refuses when `v<VERSION>` is already released, i.e. `VERSION` wasn't bumped after a cut.
-  - `next_tag.py release` checks that the branch's X.Y equals `VERSION`'s.
-  - `version_gen.py` validates `VERSION` (`X.Y.Z`, read as `utf-8-sig`), so a bad bump fails in PR validation, not at the next RC.
 - **Release-pipeline hardening (final review minors, 2026-12-05):**
   - Per-job `permissions` in the RC and release workflows (write only for compute-tag and release), plus `persist-credentials: false` on build.
   - `gh release create --verify-tag`.
@@ -167,6 +158,12 @@ Spec: `.docs/specs/20261205-1908-panic-stop-and-clear-design.md` (approved 2026-
   - From T-005's review: two front-sends run in reverse order, so a leftover Clear could run after a later Panic and end cleared. Jeff, 2026-12-06: the last tap wins (`PanicSlot` and a single wake-up; CLAUDE.md's Panic button rule)
 
 ## Log
+
+- 2026-12-07: Jeff ruled on four open decisions, no code change
+  - A Panic Stop the WiFi queue can't take is sent anyway: `wifiTask` drains `PanicSlot` (T-012)
+  - All three release-pipeline guards, before the first RC (T-013)
+  - Close the purity check's gaps (missing ESP-IDF prefixes, `# include`, a grep error passing): a quick fix
+  - `sdkconfig`'s checkout-path menu order: live with it. Discard the reorder anywhere but the usual checkout (CLAUDE.md)
 
 - 2026-12-07: T-008 done (PR #6, merged as `c8e4ab5`); every WiFi reconnect decision is pure code, pinned by native tests
   - `lib_native/AstrOsWifiReconnect`: `WifiReconnect`, events in, actions out. Compiled in, unused until T-009 (`main.bin` unchanged)
