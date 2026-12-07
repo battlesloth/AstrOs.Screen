@@ -102,6 +102,17 @@ Jeff's list (2026-12-05), not necessarily in this order. Each gets a seam-discov
 
 ## Backlog (unscheduled candidates)
 
+- **`sdkconfig`'s menu order depends on the checkout path** (found during T-007's QA, 2026-12-07).
+  - **The cause:** component manager 1.5.2 (`core.py`) writes the managed components by iterating a `set`. Even with `PYTHONHASHSEED=0`, a checkout at another path (a second clone, a worktree) can list `lvgl` before `esp_lcd_touch`, which moves `ESP LCD TOUCH` in `sdkconfig`.
+  - **The proof:** swapping trees between two worktree paths: `develop` reorders at one path, and T-007's tree stays clean at the other.
+  - **The effect:** no value changes, so the firmware doesn't change. The risk is someone committing the reorder. CI never commits, so it doesn't matter there.
+  - **The options:**
+    - mount the project at a fixed container path in `idf.sh` (the cost: `compile_commands.json` gets container paths, which breaks host clangd);
+    - a newer component manager, if it sorts;
+    - live with it, as CLAUDE.md now says.
+
+    Jeff to rule.
+
 - **GT911 pin:** `esp_lcd_touch_gt911 ~1.1.3` and `esp_lcd_touch ~1.1.2` stay until `components/WZ8048C050` moves from the legacy I2C driver to `driver/i2c_master.h` (the boot log already warns). Fits B or E; needs a bench check.
 - **StorageManager logs wrong things (E):** the SD card's capacity logs as 59 MB for a 30 GB card, and "No write access to /sdcard: errno 22" is logged although the write test that follows passes.
 - **`httpClient`'s strings race (E; left out of A by design):** they're written by `uiUpdateTask` and the LVGL handlers and read by `wifiTask` without a lock. The panic-state poll reads `apiKey` every 5 s; a key over 15 characters is heap-allocated, so `SetApiKey` from `lvglTask` can free what `set_header` is reading.
