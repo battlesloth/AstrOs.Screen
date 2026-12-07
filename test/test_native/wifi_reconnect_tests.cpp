@@ -224,3 +224,51 @@ TEST(WifiReconnect, ConnectPressWhileDisconnectingConnectsAfterTheEvent)
     EXPECT_EQ(a.step, WifiStep::Connect); // not the abandoned attempt's wait
     EXPECT_EQ(a.timerMs, 30000u);
 }
+
+TEST(WifiReconnect, LostIpWhileConnectedRejoins)
+{
+    WifiReconnect r = Joined();
+    WifiAction a = r.OnLostIp();
+    EXPECT_EQ(a.step, WifiStep::Disconnect);
+    EXPECT_TRUE(a.stateChanged);
+    EXPECT_EQ(r.State(), WifiLinkState::Connecting);
+    WifiAction b = r.OnDisconnected(kAssocLeave);
+    EXPECT_EQ(b.step, WifiStep::Wait);
+    EXPECT_EQ(b.timerMs, 1000u);
+}
+
+TEST(WifiReconnect, LostIpWhileWaitingIsIgnored)
+{
+    WifiReconnect r = Joined();
+    WifiAction wait = r.OnDisconnected(WifiReason::BeaconTimeout);
+    ASSERT_EQ(wait.step, WifiStep::Wait);
+    WifiAction a = r.OnLostIp(); // ESP-IDF sends it about 120 s after any drop
+    EXPECT_EQ(a.step, WifiStep::None);
+    EXPECT_FALSE(a.stateChanged);
+    EXPECT_EQ(r.OnTimer(wait.timerToken).step, WifiStep::Connect); // the wait still stands
+}
+
+TEST(WifiReconnect, DisconnectWhileWaitingIsIgnored)
+{
+    WifiReconnect r = Joined();
+    WifiAction wait = r.OnDisconnected(WifiReason::BeaconTimeout);
+    WifiAction a = r.OnDisconnected(WifiReason::NoApFound); // no attempt in flight: a stray event
+    EXPECT_EQ(a.step, WifiStep::None);
+    EXPECT_FALSE(a.stateChanged);
+    EXPECT_EQ(r.OnTimer(wait.timerToken).step, WifiStep::Connect);     // the wait still stands
+    EXPECT_EQ(r.OnDisconnected(WifiReason::NoApFound).timerMs, 2000u); // failure 2: the stray didn't count
+}
+
+TEST(WifiReconnect, GotIpOutsideAnAttemptIsIgnored)
+{
+    WifiReconnect off;
+    EXPECT_EQ(off.OnGotIp().step, WifiStep::None);
+    EXPECT_EQ(off.State(), WifiLinkState::Off);
+
+    WifiReconnect waiting = Joined();
+    waiting.OnDisconnected(WifiReason::BeaconTimeout);
+    WifiAction a = waiting.OnGotIp();
+    EXPECT_FALSE(a.stateChanged);
+    EXPECT_FALSE(a.markProven);
+    EXPECT_EQ(waiting.State(), WifiLinkState::Connecting);
+}

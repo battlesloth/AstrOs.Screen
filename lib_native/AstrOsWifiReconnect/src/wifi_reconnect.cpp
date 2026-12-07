@@ -153,7 +153,16 @@ WifiAction WifiReconnect::OnGotIp()
 
 WifiAction WifiReconnect::OnLostIp()
 {
-    return {};
+    return Reported(
+        [&]
+        {
+            if (phase_ != Phase::Connected) // while connecting, ESP-IDF's late notice of an earlier drop
+            {
+                return WifiAction{};
+            }
+            failures_ = 1; // a lapsed lease: rejoin through the normal retries, starting at 1 s
+            return BeginDisconnect(AfterDisconnect::RetryWait);
+        });
 }
 
 WifiAction WifiReconnect::OnTimer(uint32_t token)
