@@ -4,11 +4,11 @@ Workflow rules: `CLAUDE.md` (Workflow section). Rationale and templates: `.docs/
 
 ## Status
 
-Active:  Release pipeline (C): T-001–T-003 done; T-004 held on purpose (Next). Panic Stop and Clear Panic is complete (§ Completed projects)
-Now:     Start project A with a seam-discovery session; its main suspect is confirmed on the bench (§ Planned projects, A). Jeff: rule on the slot-drain suggestion (Backlog, "A dropped panic has no modal"), and delete `ci/T-003-github-check` on GitHub (the local copy is gone)
-Next:    Project A's WiFi fixes (seam discovery first; findings in § Planned projects), maybe B (UI speed). The first `develop` → `main` merge, which publishes `v1.0.0-RC.1` and closes T-004, waits until those land (Jeff, 2026-12-05). Jeff also rules on the release guards (Backlog)
+Active:  WiFi that recovers by itself (A): designed and split into T-007–T-011 (§ WiFi that recovers by itself (A)). Release pipeline (C): T-001–T-003 done; T-004 held on purpose (Next)
+Now:     T-007 (native unit tests) on `feature/T-007-native-tests`. Jeff: confirm the planning amendment (the controller task owns the WiFi status; spec § T-009), rule on the slot-drain suggestion (Backlog, "A dropped panic has no modal"), and delete `ci/T-003-github-check` on GitHub (the local copy is gone)
+Next:    T-008 → T-009 → T-010 / T-011, then maybe B (UI speed). The first `develop` → `main` merge, which publishes `v1.0.0-RC.1` and closes T-004, waits until A lands (Jeff, 2026-12-05). Jeff also rules on the release guards (Backlog)
 Blocked: none (`develop` is pushed and protected like AstrOs.ESP's)
-Last:    2026-12-06: T-006 done (PR #4): Clear Panic from the Screen, the button follows the Server's state (5 s poll), scripts refused while panicked, the last tap wins; bench cases 12–17 pass. That completes Panic Stop and Clear Panic. Earlier: T-005 done (PR #3)
+Last:    2026-12-07: project A designed with Jeff (spec approved) and split into T-007–T-011; native unit tests adopted, like AstrOs.ESP's. Earlier: T-006 done (PR #4)
 
 ## Release pipeline (C)
 
@@ -34,41 +34,59 @@ Spec: `.docs/specs/20261205-1114-workflow-and-release-pipeline-design.md` (appro
 - [x] **T-003**: Validate PRs and set the formatting baseline (`.docs/tasks/completed/T-003-pr-validation.md`, branch `ci/T-003-pr-validation`): done 2026-12-05. On GitHub (throwaway PR #2), PR validation ran green, then red on a bad commit
 - [ ] **T-004**: Publish RC and release builds to GitHub Releases (`.docs/tasks/T-004-release-publishing.md`, branch `ci/T-004-release-publishing`): merged locally 2026-12-05; benched 2026-12-05; open until the first RC on GitHub, which waits for the WiFi fixes (Jeff, 2026-12-05; Panic Stop landed 2026-12-06)
 
+## WiFi that recovers by itself (A)
+
+Spec: `.docs/specs/20261206-2129-wifi-reconnect-and-failure-messages-design.md` (approved by Jeff, 2026-12-07). The Screen sometimes can't reach the Server; the main cause, confirmed on the bench, is WiFi giving up for good (findings below). What the project delivers:
+- The Screen rejoins WiFi by itself, however long the outage.
+- Amber counts as not connected.
+- A wrong password stops with a message.
+- Failures name their cause.
+- A failed sync keeps the buttons.
+- Native unit tests come first, like AstrOs.ESP's (Jeff, 2026-12-07).
+
+**Constraints on every task:**
+- **Contracts unchanged:** the Server HTTP contract, the partition table, the existing NVS keys, the artifact names, the LVGL lock, queue message ownership and the Panic button's slot rule. The one NVS change is T-010's additive `config/wifiProven` (Jeff approved, 2026-12-06).
+- **`sdkconfig` unchanged.** Nothing new runs on ESP-IDF's event task beyond a queue send.
+- **Testing:** pure logic goes in `lib_native/` with native tests (T-007). Bench QA covers the wiring (`.docs/qa/server-connection.md`, from T-009).
+- **Bench setup:** a phone hotspot on 2.4 GHz, `./idf.sh -p <port> monitor --timestamps`. The Screen points at the laptop's Server through socat. Joining the hotspot replaces the saved WiFi, so re-enter it afterwards.
+
+**Review focus:** failure modes no happy path exercises, each pinned in the task named.
+1. **A network that has worked reaching `Off` by itself,** after many failures or repeated short drops (the old bug): T-008 `ShortDropsRejoinForever`, `ProvenNeverStops`.
+2. **A stale timer firing** after its wait was replaced by a scan, a Connect press or a join: T-008 `StaleTimerIsIgnored`, `ScanWhileWaitingPausesThenConnects`.
+3. **A disconnect the Screen asked for** (Scan or Connect mid-attempt, the 30 s abandon) counted as a refusal, or followed by the wrong step: T-008 `ConnectPressDuringAttempt`, `ScanDuringAttemptDisconnectsFirst`, `AttemptLimitAbandons`.
+4. **Boot re-saving the credentials,** which would reset `wifiProven` on every power-on: T-010 case 9 (a single `wifiProven stored`) and its code-read criterion.
+5. **A failed sync** (401, 500, timeout) **overwriting `scripts.json`:** T-011 `SyncSavesOnlyOn2xx` and case 16.
+
+- [ ] **T-007**: Run native unit tests for pure firmware logic, like AstrOs.ESP (`.docs/tasks/T-007-native-tests.md`, branch `feature/T-007-native-tests`). Once its PR has run, Jeff adds the `Native unit tests` branch-protection rule
+- [ ] **T-008**: Decide WiFi reconnects in pure code, pinned by native tests (`.docs/tasks/T-008-reconnect-rules.md`)
+- [ ] **T-009**: Retry WiFi forever from a controller task that owns the WiFi state (`.docs/tasks/T-009-wifi-controller-task.md`)
+- [ ] **T-010**: Stop on a wrong WiFi password, remembering which passwords have worked (`.docs/tasks/T-010-wifi-proven-key.md`)
+- [ ] **T-011**: Name the cause when a press fails, and keep the buttons when a sync fails (`.docs/tasks/T-011-failure-messages.md`); can swap with T-010
+
+**Findings** (code read 2026-12-05; bench 2026-12-06, `1.0.0-dev.82`, phone hotspot, timestamped serial monitor):
+- **The give-up:**
+  - `wifi_controller.cpp:49-60` retries `esp_wifi_connect()` at most 5 times, back to back from the disconnect event, then shows red and never tries again.
+  - `retryCount` resets only in `Connect()`, so the 5 retries cover the whole power-on, not each drop.
+- **A drop:**
+  - The hotspot went off at 01:51:14 UTC (`Reason:200`). Retries 2–5 failed about 2.4 s apart (`Reason:201`), and at 01:51:26, 12 s after the drop, came `Failed to connect to wifi network` and red.
+  - The hotspot was back by 01:51:52, and the Screen logged nothing more for over a minute.
+  - Any outage longer than about 12 s was permanent.
+- **Boot with the access point down:** the first attempt came 1.9 s after power-on and the give-up at 16.4 s. After that, nothing.
+- **Not shown on the bench:** successful reconnects spending the budget. That needs outages under 12 s, so the signal blocked rather than the hotspot toggled; T-008's tests cover it.
+- **Why WiFi trouble read as Server trouble:**
+  - `isWifiConnected` stayed true while reconnecting (amber), so presses were sent and failed, and the panic-state polls failed quietly through the retries.
+  - Every failure showed "Failed to send script command".
+- **Ruled out: Server latency.** nginx serves `/api/` on port 80, and `runScript` queues and answers 200 at once (AstrOs.Server `api_server.ts:1467`).
+- **Ranked lower and left out of A:** the `httpClient` string race, power save and router-mode roaming (Backlog). The freed `host` pointer was fixed by T-005.
+- **Bench repro, as it was before A:**
+  1. Hotspot off, reboot, wait for red, hotspot on: it stays red.
+  2. Connected: hotspot off until red (about 12 s), then on: it stays red.
+  - The laptop's `nmcli` scans list a network for about 30 s after it vanishes, so they time only its return.
+
 ## Planned projects (not yet decomposed; rolling wave)
 
 Jeff's list (2026-12-05), not necessarily in this order. Each gets a seam-discovery session when it starts.
 
-- **A: Intermittent server connection.** The Screen sometimes can't connect to the Server. Investigated 2026-12-05 by reading the code; the main suspect was confirmed on the bench 2026-12-06 (below); no code change yet. Bench setup today: the Screen points at the laptop's Server through socat (§ Completed projects, Panic Stop and Clear Panic).
-  - **Main suspect: WiFi reconnect gives up for good.**
-    - `wifi_controller.cpp:49-60` retries `esp_wifi_connect()` at most 5 times, back to back from the disconnect event. Then it shows red and never tries again; only Connect in settings or a reboot recovers.
-    - `retryCount` resets only in `Connect()` (`:168`), not on `IP_EVENT_STA_GOT_IP`, so the 5 retries cover the whole power-on session, not each drop.
-    - The bench never drops, which would explain why it doesn't reproduce there. In gateway mode the Pi is the access point and probably comes up well after the Screen, so powering both on together may use up the budget.
-    - **Confirmed on the bench, 2026-12-06** (`1.0.0-dev.82`, phone hotspot, timestamped serial monitor):
-      - **A drop:** the hotspot went off at 01:51:14 UTC (`Reason:200`). Retries 2–5 failed about 2.4 s apart (`Reason:201`). At 01:51:26, 12 s after the drop, came `Failed to connect to wifi network` and red.
-      - **No retry afterwards:** the laptop saw the hotspot back by 01:51:52, and the Screen logged nothing more for over a minute. There was no scan and no connect attempt, and the polls had stopped too.
-      - **So any outage longer than about 12 s is permanent** until someone presses Connect or reboots: a hotspot toggle, a router reboot, a walk out of range.
-      - **Boot with the access point down:** the first attempt came 1.9 s after power-on and the give-up at 16.4 s. After that, nothing, even with the hotspot back on.
-      - In gateway mode the Pi's access point must therefore be up within about 16 s of the Screen powering on. The Pi's time to bring up its access point hasn't been measured.
-      - **Not shown on the bench:** that successful reconnects spend the budget too (the code says so: `retryCount` resets only in `Connect()`). That needs outages under 12 s, so the signal must be blocked rather than the hotspot toggled, and no shielding was at hand.
-  - **Why WiFi trouble reads as API trouble:**
-    - `isWifiConnected` stays true while reconnecting (amber); only the final give-up clears it (the `WIFI_DISCONNECTED` case in `uiUpdateTask`). Presses during a reconnect are sent and fail, and since T-006 the panic-state polls fail quietly too. Bench, 2026-12-06: polls ran and failed through the 12 s of retries.
-    - Every failure (WiFi down, wrong IP, Server off, timeout) shows the same "Failed to send script command".
-  - **Ruled out: Server latency.** nginx serves `/api/` on port 80, and `runScript` queues and answers 200 at once (AstrOs.Server `api_server.ts:1467`). The Screen's default timeout is 5 s.
-  - **Ranked lower:**
-    - The freed `host` pointer (fixed by T-005, 2026-12-06): undefined behavior, but an IPv4 host is at most 15 characters, so its text sits in the dead temporary's small-string buffer, which nothing overwrites before `esp_http_client_init` `strdup`s it.
-    - `httpClient`'s strings are written by `uiUpdateTask` and the LVGL handlers and read by `wifiTask` without a lock. The window is tiny, and losing the race is more likely a crash than a failed request. Since T-006 the panic-state poll reads `apiKey` every 5 s, not only on a press: a key over 15 characters is heap-allocated, so `SetApiKey` from `lvglTask` can free what `set_header` is reading.
-    - The default `WIFI_PS_MIN_MODEM` power save (unproven).
-    - Router mode: fast scan joins the first matching access point, not the strongest, and never roams.
-  - **Bench repro** (phone hotspot on 2.4 GHz, `./idf.sh -p <port> monitor --timestamps`). Joining the hotspot replaces the Screen's saved WiFi, so re-enter it afterwards.
-    1. Hotspot off, reboot, wait for red, hotspot on. The bug keeps it red, after six `Reason:201` lines and `Failed to connect to wifi network`. Reproduced 2026-12-06.
-    2. Connected: hotspot off until red (about 12 s), then on. It stays red. Reproduced 2026-12-06.
-    3. Not run: connected, block the signal for under 12 s (a switched-off microwave, or a metal tin carried away) until amber, then restore it; repeat. Within a few rounds an amber should turn straight to red.
-    - The laptop's `nmcli` scans list a network for about 30 s after it vanishes, so they time only its return.
-  - **Likely tasks (seam discovery first):**
-    - A reconnect policy. Jeff decides; recommended: retry indefinitely with backoff, reset on success, treat reconnecting as not connected.
-    - Failure messages that name the failure (WiFi down / can't reach the server at X / server error N).
-    - Maybe the `httpClient` lock, and a power-save A/B on the bench.
-    - The HTTP contract spec (Backlog) still matters but isn't on this bug's path.
 - **B: UI speed.** Speed up the UI, possibly abandoning SquareLine. If SquareLine goes, the `main/ui/` rules in `CLAUDE.md` and T-003's formatter exclusions change.
 - **D: OTA updates over WiFi,** from AstrOs.Server or straight from GitHub Releases.
   - Consumes C's pinned artifact names (`-app.bin` is the OTA payload).
@@ -86,19 +104,22 @@ Jeff's list (2026-12-05), not necessarily in this order. Each gets a seam-discov
 
 - **GT911 pin:** `esp_lcd_touch_gt911 ~1.1.3` and `esp_lcd_touch ~1.1.2` stay until `components/WZ8048C050` moves from the legacy I2C driver to `driver/i2c_master.h` (the boot log already warns). Fits B or E; needs a bench check.
 - **StorageManager logs wrong things (E):** the SD card's capacity logs as 59 MB for a 30 GB card, and "No write access to /sdcard: errno 22" is logged although the write test that follows passes.
-- **A sync over 2 KB is cut off (A or E):** `MAX_HTTP_OUTPUT_BUFFER` is 2048 in `astros_http_client.cpp`. A longer response is truncated and saved to the SD card, and the Screen still says "Sync Complete". It may account for some "sync doesn't work" reports.
-- **API key logged in full:** three INFO lines in `main/httpclient/astros_http_client.cpp`, two in `SetApiKey` and one at the start of `SendSyncRequest`. Fits A or E.
-- **A dropped panic has no modal** (T-005 review; T-006 added the log): if `xQueueSendToFront` times out after 500 ms, `onPanicStop` empties `PanicSlot` and logs `Panic button dropped`, with no modal. Rare (10 items queued behind a slow request; a panic-state check can now hold one place), but it's the safety control. Fits A or E.
+- **`httpClient`'s strings race (E; left out of A by design):** they're written by `uiUpdateTask` and the LVGL handlers and read by `wifiTask` without a lock. The panic-state poll reads `apiKey` every 5 s; a key over 15 characters is heap-allocated, so `SetApiKey` from `lvglTask` can free what `set_header` is reading.
+- **WiFi power save (left out of A by design):** the default `WIFI_PS_MIN_MODEM` is an unproven suspect for dropped requests. A/B it on the bench if failures persist after A.
+- **Router mode joins the first matching access point** (fast scan), not the strongest, and never roams (left out of A by design).
+- **A sync over 2 KB is cut off (E):** `MAX_HTTP_OUTPUT_BUFFER` is 2048 in `astros_http_client.cpp`. A longer response is truncated and saved to the SD card, and the Screen still says "Sync Complete". It may account for some "sync doesn't work" reports.
+- **API key logged in full:** three INFO lines in `main/httpclient/astros_http_client.cpp`, two in `SetApiKey` and one at the start of `SendSyncRequest`. Fits E (left out of A by design).
+- **A dropped panic has no modal** (T-005 review; T-006 added the log): if `xQueueSendToFront` times out after 500 ms, `onPanicStop` empties `PanicSlot` and logs `Panic button dropped`, with no modal. Rare (10 items queued behind a slow request; a panic-state check can now hold one place), but it's the safety control. Fits E (left out of A by design).
   - T-006's reviewer suggests `wifiTask` drain the slot at the top of each loop (every 500 ms at most), so an undeliverable wake-up leaves its action for `wifiTask` instead of being cancelled. That changes the slot's protocol (CLAUDE.md's Panic button rule): Jeff to rule.
 - **Every response's modal covers Panic Stop** (T-005 review): `Script sent` and the others fill the screen (800×480), so stopping right after a script press takes two taps. Project B, designed with the hold or cooldown (Jeff, 2026-12-06): the full-screen modal also catches a stray tap after Panic Stop turns into Clear Panic.
-- **Double modals:** `httpSyncHandler` and `httpScriptHandler` post on `HTTP_EVENT_DISCONNECTED`, which can fire twice for one request, and the senders post again on a transport error. Fits A or E (the panic requests decide their modal once, in `sendPanicPost`).
+- **Double modals:** `httpSyncHandler` and `httpScriptHandler` post on `HTTP_EVENT_DISCONNECTED`, which can fire twice for one request, and the senders post again on a transport error (the panic requests decide their modal once, in `sendPanicPost`). T-011 fixes it.
 - **A tap can send Clear on a button that still reads `panic stop`** (T-006 review): `CLICKED` reads `isPanicked` on release, so a poll that flips the state while the finger is down sends Clear. Most likely when two operators panic at once; the `Panic cleared` modal tells the operator. Project B, with the hold or cooldown: record the intent on `LV_EVENT_PRESSED`, or read a tap within about 300 ms of a flip as Stop.
 - **`CheckPanicState` reads the body whatever the status** (T-006 review): a non-200 with no Content-Length would wait out the 2 s read timeout, delaying a panic queued behind it. No Server route answers that way today. Read only on 200. Fits E.
-- **`sendNotConnectedMessage` over-reads** (seen on T-006's bench): it `memcpy`s 24 bytes from the 22-byte literal `"Not connected to wifi"`. `sendModalMessage` would fix it. Fits E.
+- **`sendNotConnectedMessage` over-reads** (seen on T-006's bench): it `memcpy`s 24 bytes from the 22-byte literal `"Not connected to wifi"`. T-011 removes the function.
 - **`sendToUiQueue` takes `char *`,** so every string literal passed to it warns (`-Wwrite-strings`). `const char *` would clear them. Fits E.
 - **For AstrOs.Server, not here** (T-005 review): `/panicStop` answers 200 after the serial link drops (only a skipped serial setup gives 503), so the Screen shows `Panic stop sent` though nothing reached the droid. Jeff to carry it to AstrOs.Server's backlog.
-- **Write down the Screen↔Server HTTP contract as a spec:** `GET /api/remotecontrolsync`, `GET /api/remotecontrol?id=…`, the `x-token` header (the panic route had already drifted: § Panic Stop and Clear Panic). A design-and-pin task, coordinated with AstrOs.Server's `PLAN.md`; likely A's first task.
-- **A host test target for pure firmware logic,** once B or E carves some out (script JSON parsing is a candidate).
+- **Write down the Screen↔Server HTTP contract as a spec:** `GET /api/remotecontrolsync`, `GET /api/remotecontrol?id=…`, the `x-token` header (the panic route had already drifted: § Panic Stop and Clear Panic). A design-and-pin task, coordinated with AstrOs.Server's `PLAN.md` (not on A's path: A changes no request).
+- **A host test target for pure firmware logic:** T-007 builds it (native unit tests, like AstrOs.ESP's). Script JSON parsing stays a later candidate: it needs cJSON on the host.
 - **A VS Code dev container** on the same `espressif/idf:v5.2.2` image (design: deferred, not rejected).
 - **A browser flasher** (ESP Web Tools on GitHub Pages, as in AstrOs.ESP's CI design, Phase 4).
 - **CMake project name `main`:** it names `build/main.bin` and the app descriptor's `project_name`. D may want a real name.
@@ -134,7 +155,16 @@ Spec: `.docs/specs/20261205-1908-panic-stop-and-clear-design.md` (approved 2026-
 
 ## Log
 
-- 2026-12-06: Project A's bench repro run: the main suspect is confirmed, no code change (§ Planned projects, A)
+- 2026-12-07: Project A designed with Jeff and split into T-007–T-011, no code change (§ WiFi that recovers by itself (A))
+  - Jeff's rulings:
+    - retry forever (1, 2, 4, 8, then 10 s; reset on each join);
+    - a wrong password stops only if it has never worked, remembered by a new NVS key `config/wifiProven` (missing counts as proven);
+    - a failed sync no longer overwrites `scripts.json`;
+    - native unit tests like AstrOs.ESP's, as A's first task.
+  - My calls, approved with the spec: a dedicated WiFi controller task; native tests through a host CMake project and googletest; the 30 s abandon; two refusals before stopping; the message wording
+  - A fresh builder check found the WiFi-dropped-mid-request gap and the sync wipe; both are in T-011
+  - Planning amendment, for Jeff to confirm: the controller task owns the WiFi status (`LinkState()`), not `uiUpdateTask`
+- 2026-12-06: Project A's bench repro run: the main suspect is confirmed, no code change (§ WiFi that recovers by itself (A), Findings)
   - A drop longer than about 12 s is permanent: five retries back to back, then red, and no further attempt with the access point back. Booting with the access point down gives up at 16.4 s
   - Reconnecting (amber) still counts as connected: polls failed through the retries
   - Not shown: successful reconnects spending the budget (needs RF shielding); the code says so

@@ -1,0 +1,93 @@
+# T-010: Stop on a wrong WiFi password, remembering which passwords have worked
+
+<!-- File: .docs/tasks/T-010-wifi-proven-key.md. Branch: feature/T-010-wifi-proven-key. PR title: "T-010: Stop on a wrong WiFi password, remembering which passwords have worked".
+     Everything above "Implementation checklist" is written and committed BEFORE implementation code.
+     Sizing rules and rationale: .docs/agentic-workflow.md §1. -->
+
+## Context
+
+After T-009 the Screen retries every saved network forever, so a wrong password retries in amber with no hint. WPA2 never says "wrong password": the access point goes quiet mid-handshake, just as a lost packet looks. Jeff's rulings (2026-12-06):
+- a password refused right after a Connect press stops with red and a message;
+- an NVS key remembers whether the saved password has ever worked, so a reboot can tell too.
+
+This task adds that key, gives boot and the Connect press separate paths, and fixes credentials containing `:`.
+- Design: `.docs/specs/20261206-2129-wifi-reconnect-and-failure-messages-design.md` § T-010.
+- Project: `PLAN.md` § WiFi that recovers by itself (A).
+- **After T-009:** the rule itself is T-008's (`Start(proven)`, `passwordRefused`, `markProven`); T-009's controller carries it out.
+
+## Contract (pinned — do not change)
+
+- **The new NVS key** (Jeff approved, 2026-12-06): namespace `config`, key `wifiProven`, type `u8`.
+  - `1` means the saved `ssid`/`password` have joined and got an IP address; `0` means not yet.
+  - **Missing counts as `1`.**
+  - `saveServiceConfig` writes `0` in the same commit as `ssid` and `password`.
+  - The first got-IP while it reads `0` writes `1`.
+  - `clearServiceConfig` erases it.
+- **Existing NVS keys** (`ssid`, `password`, `apikey`, `host`, `useGateway` in `config`) are unchanged in name, type and meaning.
+- **From T-008:** `wifi_reconnect.hpp`, including the refusal reasons 15, 202 and 204. If case 10's bench shows a wrong password producing a different reason, the set changes in T-008's lib with a test, as the design allows; nothing else in T-008's Contract changes.
+- **From T-009:** `WifiController::Connect(ssid, password, proven)`, `LinkState()`, `TaskEntry`, and the `uiQueue` state messages.
+- **Queue message ownership** and the LVGL lock, as in CLAUDE.md.
+- **Produces:**
+  - `bool AstrOsStorageManager::loadWifiProven()`: true when the key reads `1`, is missing, or can't be read (an unreadable key must never strand a network). False only when it reads `0`.
+  - `bool AstrOsStorageManager::saveWifiProven()`: writes `1`. Backed by `bool nvsLoadWifiProven()` and `bool nvsSaveWifiProven()` in `nvs_manager.c`.
+  - `void WifiController::Init(QueueHandle_t uiQueue, void (*onProven)())`: the controller task calls `onProven` when an action has `markProven`.
+  - **`CONNECT`'s payload:** the SSID, a NUL, the password, a NUL, in one `malloc`'d buffer.
+    - Built by `char *packCredentials(const std::string &ssid, const std::string &password)` (`malloc`'d; the caller owns it).
+    - Read by `void unpackCredentials(const char *packed, std::string &ssid, std::string &password)`, which truncates the SSID to 32 bytes and the password to 64.
+    - Both live in `lib_native/AstrOsWifiCredentials/include/wifi_credentials.hpp`.
+
+## Task
+
+1. **NVS** (`main/storage/`): `nvsSaveServiceConfig` also sets `wifiProven` to `0` before its commit. Add `nvsLoadWifiProven`/`nvsSaveWifiProven` and the two storage-manager methods above. `nvsClearServiceConfig` erases `wifiProven`, tolerating `ESP_ERR_NVS_NOT_FOUND`.
+2. **The credentials lib** `lib_native/AstrOsWifiCredentials/` (header-only or with `src/`, plus `CMakeLists.txt` and `README.md`), with tests in `test/test_native/wifi_credentials_tests.cpp`, suite `WifiCredentials`, each seen failing first:
+   - `RoundTrip`: `"Droid"` / `"r2d2"` unpack to the same.
+   - `ColonsSurvive`: `"my:net"` / `"pa:ss:word"` unpack to the same (the old bug).
+   - `EmptyPassword`: `"Open"` / `""` unpack to `"Open"` / `""`.
+   - `SsidTruncatedTo32`: a 40-character SSID unpacks to its first 32.
+   - `PasswordTruncatedTo64`: a 70-character password unpacks to its first 64.
+3. **The Connect press:**
+   - `onWifiConnect` posts `CONNECT` with `packCredentials(ssid, pass)`.
+   - `wifiTask` unpacks it, saves it into `svc_config_t` with bounded copies (no read past either string) through `saveServiceConfig`, which writes `wifiProven` `0`. Then it calls `wifiController.Connect(ssid, pass, false)` and frees the payload.
+   - `AstrOsStringUtils::splitString` is no longer used for credentials.
+4. **Boot:**
+   - `app_main` still fills the settings screen from `loadServiceConfig`, but stops posting `CONNECT`.
+   - After `wifiController.Init` and the controller task's creation, if the SSID isn't empty, it calls `wifiController.Connect(svcConfig.ssid, svcConfig.password, storageManager.loadWifiProven())`.
+   - Boot saves nothing.
+5. **The controller** (`main/wifi_controller/`):
+   - `Init` takes `onProven` and keeps it. On `markProven` the task calls it; `app_main` passes a function that calls `storageManager.saveWifiProven()` and logs `wifiProven stored`.
+   - On `passwordRefused`, it posts `MODAL_MESSAGE` with `Couldn't join <ssid>: check the password`, using the stashed SSID. The `WIFI_DISCONNECTED` state message comes through `stateChanged` as usual.
+6. **QA:** extend `.docs/qa/server-connection.md` with the design's § QA cases 10–13, plus a case that `wifiProven stored` appears once after a new password's first join and not on later rejoins.
+7. **Docs:**
+   - CLAUDE.md § Modules: the `storage/` row lists `wifiProven`.
+   - CLAUDE.md § Rules that keep it working: boot never re-saves credentials, because saving resets `wifiProven`.
+   - `.docs/templates/task.md`: the Contract comment's list of NVS layouts includes `wifiProven`.
+
+## Acceptance criteria
+
+- [ ] `scripts/native-tests.sh` passes, including the five `WifiCredentials` tests, each seen failing first; `scripts/check-native-purity.sh` passes.
+- [ ] `./idf.sh build` passes, and `git status --porcelain` is clean afterwards.
+- [ ] **Bench (Jeff), design § QA case 10, wrong password:** Connect with a wrong password. Red and `Couldn't join <ssid>: check the password` after two refusals. The reason codes logged are recorded in the task file. If any isn't 15, 202 or 204, T-008's set and a test are updated in this branch.
+- [ ] **Bench, case 11:** reboot after case 10. Red with the same message, not amber forever.
+- [ ] **Bench, case 9 (regression):** a good Connect turns green, and `wifiProven stored` is logged once. Reboot with the hotspot off: amber, retrying. Hotspot on: green, with no second `wifiProven stored`.
+- [ ] **Bench, case 12, field upgrade:** flash this build's `-app.bin` over a Screen whose credentials were saved by T-009's firmware (no `wifiProven` key). Hotspot off at boot: it keeps retrying.
+- [ ] **Bench, case 13:** a hotspot password containing `:` joins, and joins again after a reboot.
+- [ ] The boot path posts no `CONNECT` and calls no `saveServiceConfig` (code read, plus case 9's single `wifiProven stored`).
+- [ ] `.docs/qa/server-connection.md`, CLAUDE.md and the task template updated.
+
+## Out of scope
+
+- Telling a changed access-point password from a weak signal for a proven network (the design accepts amber until re-entered).
+- Signal-strength guesses.
+- Message wording for requests (T-011).
+- Any other NVS key, or `svc_config_t`'s layout.
+
+## Verification
+
+- `scripts/native-tests.sh`, `scripts/check-native-purity.sh`, `./idf.sh build`, `git status --porcelain`, `scripts/check-format.sh origin/develop HEAD`.
+- The bench cases above with `./idf.sh -p <port> monitor --timestamps`. Joining the hotspot replaces the saved WiFi: re-enter it afterwards.
+
+## Implementation checklist
+
+<!-- Added when work STARTS, not at authoring time. Check off + commit as work proceeds. -->
+
+- [ ]

@@ -1,0 +1,134 @@
+# T-011: Name the cause when a press fails, and keep the buttons when a sync fails
+
+<!-- File: .docs/tasks/T-011-failure-messages.md. Branch: feature/T-011-failure-messages. PR title: "T-011: Name the cause when a press fails, and keep the buttons when a sync fails".
+     Everything above "Implementation checklist" is written and committed BEFORE implementation code.
+     Sizing rules and rationale: .docs/agentic-workflow.md §1. -->
+
+## Context
+
+Every failure shows the same "Failed to send script command", whether WiFi is down, the IP is wrong, the Server is off or it timed out. That makes WiFi trouble read as Server trouble. The script and sync handlers can also post two modals for one request (Backlog, "Double modals"). And a sync that fails with any body (a wrong key's 401 sends "Unauthorized") is saved as `scripts.json`: every button reads "None", even after a reboot. Jeff, 2026-12-07: fix that in this project.
+- Design: `.docs/specs/20261206-2129-wifi-reconnect-and-failure-messages-design.md` § T-011 (the table and the rules under it).
+- Project: `PLAN.md` § WiFi that recovers by itself (A).
+- **After T-009:** reads `wifiController.LinkState()`. Independent of T-010.
+
+## Contract (pinned — do not change)
+
+- **The Server HTTP contract:** the same requests, headers and timeouts (`GET /api/remotecontrolsync`, `GET /api/remotecontrol?id=…`, `POST /api/panicStop`, `POST /api/panicClear`, `GET /api/panicState`, `x-token`).
+- **From T-008:** `WifiLinkState` (`wifi_reconnect.hpp`).
+- **From T-009:** `WifiLinkState WifiController::LinkState() const`.
+- **From T-007:** `PanicSlot`, and CLAUDE.md's Panic button rule: one wake-up, the last tap wins.
+- **`std::string panicFailureMessage(const char *action, int status)`:** moves into the lib below with its signature and texts unchanged.
+- **`SCRIPTS_RECEIVED`** keeps its payload (the body, `malloc`'d by `sendToUiQueue`).
+- **Queue message ownership** and the LVGL lock, as in CLAUDE.md.
+- **Produces:** `lib_native/AstrOsRequestMessages/include/request_messages.hpp`:
+
+```cpp
+enum class RequestKind { Script, Sync, PanicStop, ClearPanic };
+enum class RequestOutcome { Sent, CouldNotConnect, NoReply, OtherError };
+
+// The modal for a press or dequeue refused because WiFi isn't connected; "" when state is Connected.
+std::string refusedMessage(RequestKind kind, WifiLinkState state);
+// The modal after esp_http_client_perform() returned.
+std::string resultMessage(RequestKind kind, RequestOutcome outcome, int status, WifiLinkState stateAfter,
+                          const std::string &ip);
+// True only for Sent with a 2xx status.
+bool shouldSaveSync(RequestOutcome outcome, int status);
+std::string panicFailureMessage(const char *action, int status);
+```
+
+## Task
+
+1. **The lib** `lib_native/AstrOsRequestMessages/` (`include/`, `src/`, `CMakeLists.txt` requiring `AstrOsWifiReconnect`, `README.md`). The exact texts, where `<ip>` is the `ip` argument:
+   - **`refusedMessage`:**
+     - Script and Sync: `Connecting` gives `WiFi is reconnecting. Try again in a moment`; `Off` gives `Not connected to WiFi`.
+     - PanicStop: `Panic Stop NOT sent: WiFi is reconnecting` / `Panic Stop NOT sent: not connected to WiFi`.
+     - ClearPanic: `Clear Panic NOT sent: WiFi is reconnecting` / `Clear Panic NOT sent: not connected to WiFi`.
+     - `Connected` gives `""`.
+   - **`resultMessage`, `Sent`:**
+     - 2xx: `Script sent`, `Sync Complete`, `Panic stop sent`, `Panic cleared` (today's).
+     - Script, 401: `The Server refused the API key (401). Check it on the Server's Utility page`.
+     - Script, any other non-2xx status: `Server error <N>`.
+     - Sync: the Script text with its first letter lowercased, after `Sync failed: `.
+     - PanicStop and ClearPanic, non-2xx: `panicFailureMessage("Panic stop", status)` / `panicFailureMessage("Clear panic", status)`.
+   - **`resultMessage`, `CouldNotConnect` with `stateAfter == Connected`:**
+     - Script: `Can't reach the Server at <ip>`.
+     - Sync: `Sync failed: can't reach the Server at <ip>`.
+     - PanicStop: `Panic Stop NOT sent: can't reach the Server at <ip>`; ClearPanic likewise.
+   - **`resultMessage`, `NoReply` with `stateAfter == Connected`:**
+     - Script: `The Server at <ip> didn't answer`.
+     - Sync: `Sync failed: the Server at <ip> didn't answer`.
+     - PanicStop: `Panic Stop may not have arrived: the Server at <ip> didn't answer`; ClearPanic likewise.
+   - **`resultMessage`, `CouldNotConnect` or `NoReply` with WiFi no longer `Connected`:**
+     - Script: `Script NOT sent: WiFi dropped` / `WiFi dropped: the script may not have arrived`.
+     - Sync: `Sync failed: WiFi dropped` for both outcomes. A sync carries no command, so "may not have arrived" says nothing.
+     - PanicStop: `Panic Stop NOT sent: WiFi dropped` / `WiFi dropped: Panic Stop may not have arrived`; ClearPanic likewise.
+   - **`resultMessage`, `OtherError`:** `Failed to send script command`, `Failed to send sync request`, `Failed to send panic stop command`, `Failed to send clear panic command`.
+   - **`shouldSaveSync`:** `Sent` with 200–299 only.
+   - **Non-2xx means anything outside 200–299,** including 3xx (redirects are disabled). *(A planning call: the design's table names "400 up" and is silent on 1xx and 3xx.)*
+2. **Tests** (`test/test_native/request_messages_tests.cpp`, suite `RequestMessages`), each seen failing first. Use `ip` `192.168.4.1` throughout:
+   - `RefusedWhileConnecting` and `RefusedWhileOff`: every kind's text above.
+   - `NotRefusedWhileConnected`: `""` for every kind.
+   - `SuccessTexts`: each kind with `Sent`, status 200.
+   - `ApiKeyRefused`: Script 401 and Sync 401 give the exact texts. PanicStop 401 equals `panicFailureMessage("Panic stop", 401)`.
+   - `ServerError`: Script 500 gives `Server error 500`, Sync 500 gives `Sync failed: server error 500`, and Script 302 gives `Server error 302`.
+   - `CantReach` and `NoReply`: each kind, with `stateAfter == Connected`.
+   - `WifiDropped`: each kind × both outcomes, with `stateAfter` `Connecting` and `Off`.
+   - `OtherErrorFallbacks`: each kind.
+   - `SyncSavesOnlyOn2xx`: `shouldSaveSync` is true for (`Sent`, 200) and (`Sent`, 299). It's false for (`Sent`, 199), (`Sent`, 300), (`Sent`, 401), (`Sent`, 500), and for `CouldNotConnect`, `NoReply` and `OtherError` with status 200.
+   - `PanicFailureMessageUnchanged`: 401, 404, 423, 500, 503 and 418 give today's texts (copy the expected strings from `astros_http_client.cpp:255-274` before moving it).
+3. **The wiring** (`main/httpclient/`):
+   - **`RequestOutcome classifyHttpError(esp_err_t err)`**, in `astros_http_client.cpp`:
+     - `ESP_OK` gives `Sent`;
+     - `ESP_ERR_HTTP_CONNECT` gives `CouldNotConnect`;
+     - `ESP_ERR_HTTP_EAGAIN`, `ESP_ERR_HTTP_FETCH_HEADER`, `ESP_ERR_HTTP_CONNECTION_CLOSED` and `ESP_ERR_HTTP_WRITE_DATA` give `NoReply`;
+     - anything else gives `OtherError`, logged with `esp_err_to_name`.
+   - **After each perform:** `SendScriptCommand`, `SendSyncRequest` and `sendPanicPost` read the status, then post exactly one modal: `resultMessage(kind, classifyHttpError(err), status, wifiController.LinkState(), destination)`. A NULL `esp_http_client_init` posts the `OtherError` text.
+   - **Sync's body:** `SendSyncRequest` posts `SCRIPTS_RECEIVED` before its modal, only when `shouldSaveSync`.
+   - **The event handlers:**
+     - `httpScriptHandler` and `httpSyncHandler` post nothing; they only log and copy data.
+     - The sync handler's `ON_FINISH` branch stops posting `SCRIPTS_RECEIVED`. It's dead code: `user_data` is always set.
+4. **`main.cpp`:**
+   - **At press time:** `sendScriptToQueue`, `onSyncScripts` and `onPanicStop` post `refusedMessage(kind, wifiController.LinkState())` when it isn't empty, instead of `sendNotConnectedMessage`, which is removed (fixing its over-read). `onPanicStop`'s kind is ClearPanic while `isPanicked`, else PanicStop.
+   - **At dequeue,** in `wifiTask` while `LinkState()` isn't `Connected`:
+     - `SCRIPT_COMMAND` and `SYNC_SCRIPTS` post `refusedMessage` and skip.
+     - `PANIC_BUTTON` takes the slot (emptying it), posts `refusedMessage` for the taken action's kind, and skips. If the slot held `NONE`, it posts nothing.
+     - `PANIC_STATE_CHECK` clears `panicCheckPending` and skips silently.
+     - Each payload is freed as today.
+5. **QA:**
+   - `.docs/qa/server-connection.md`: case 4's expected text becomes `WiFi is reconnecting. Try again in a moment`. Add the design's § QA cases 5 and 14–18.
+   - `.docs/qa/panic-stop.md`: the not-sent texts, and any expected texts this changes ("Failed to send panic stop command" for a dead IP becomes `Panic Stop NOT sent: can't reach the Server at <ip>`).
+   - `PLAN.md` Backlog: close "Double modals" and "`sendNotConnectedMessage` over-reads".
+
+## Acceptance criteria
+
+- [ ] `scripts/native-tests.sh` passes with every `RequestMessages` test, each seen failing first; `scripts/check-native-purity.sh` passes.
+- [ ] `./idf.sh build` passes, and `git status --porcelain` is clean afterwards.
+- [ ] No HTTP event handler posts to `uiQueue` (code read), and each request posts exactly one modal.
+- [ ] **Bench (Jeff), design § QA case 4:** a press while amber gives `WiFi is reconnecting. Try again in a moment` at once.
+- [ ] **Bench, case 5:** Panic Stop while amber gives `Panic Stop NOT sent: WiFi is reconnecting`.
+- [ ] **Bench, case 14:** the Server stopped, or a wrong server IP: `Can't reach the Server at <ip>` with the IP it tried.
+- [ ] **Bench, case 15:** the Screen pointed at a port that accepts and never replies (`nc -l 80` on the laptop): `The Server at <ip> didn't answer`.
+- [ ] **Bench, case 16:** a wrong API key gives the 401 text on a script press and `Sync failed: the Server refused…` on Sync. The buttons keep their names, and still do after a reboot.
+- [ ] **Bench, case 17:** cases 14–16 each show exactly one modal.
+- [ ] **Bench, case 18:** with a dead server IP and three scripts queued, turn the hotspot off. Once amber, the queued presses each say `WiFi is reconnecting…`, and none fires after the rejoin.
+- [ ] **Bench, `panic-stop.md` case 1 (regression):** Panic Stop and Clear Panic still show `Panic stop sent` and `Panic cleared`.
+- [ ] QA plans and `PLAN.md` Backlog updated.
+
+## Out of scope
+
+- The 2 KB sync limit (a truncated body still parses as a partial sync): Backlog.
+- The API key in INFO logs, the `httpClient` string race, `sendToUiQueue`'s `char *` parameter: Backlog (E).
+- The full-screen modal covering Panic Stop: project B.
+- Any change to request timing, retries or the Server contract.
+
+## Verification
+
+- `scripts/native-tests.sh`, `scripts/check-native-purity.sh`, `./idf.sh build`, `git status --porcelain`, `scripts/check-format.sh origin/develop HEAD`.
+- `grep -n sendToUiQueue main/httpclient/astros_http_client.cpp`: no call inside an event handler.
+- The bench cases above with `./idf.sh -p <port> monitor --timestamps`; a laptop shell for `nc -l 80` (stop socat first if it holds port 80).
+
+## Implementation checklist
+
+<!-- Added when work STARTS, not at authoring time. Check off + commit as work proceeds. -->
+
+- [ ]

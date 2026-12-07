@@ -1,0 +1,165 @@
+# T-008: Decide WiFi reconnects in pure code, pinned by native tests
+
+<!-- File: .docs/tasks/T-008-reconnect-rules.md. Branch: feature/T-008-reconnect-rules. PR title: "T-008: Decide WiFi reconnects in pure code, pinned by native tests".
+     Everything above "Implementation checklist" is written and committed BEFORE implementation code.
+     Sizing rules and rationale: .docs/agentic-workflow.md §1. -->
+
+## Context
+
+The Screen gives up on WiFi for good after five back-to-back retries, a budget for the whole power-on (bench, 2026-12-06). Project A replaces that with retrying forever (Jeff's pick). This task writes every reconnect decision as pure code with native tests, so T-009 (the controller task) and T-010 (the password rule) only wire it up. The tests also cover what the bench can't: short outages that rejoin, over and over, need RF shielding.
+- Design: `.docs/specs/20261206-2129-wifi-reconnect-and-failure-messages-design.md` § T-008, with the behavior in § T-009 and § T-010.
+- Project: `PLAN.md` § WiFi that recovers by itself (A).
+- **After T-007:** uses its `lib_native/` layout, native build and purity guard.
+- The lib is compiled into the firmware but unused until T-009.
+
+## Contract (pinned — do not change)
+
+- **From T-007:** the `lib_native/` layout, `scripts/native-tests.sh`, and the purity rule (no `freertos/`, `esp_`, `driver/`, `nvs_`, `sdmmc_`, `lvgl`, `cJSON` includes).
+- **The design's values:** waits of 1000, 2000, 4000, 8000 ms after the first four failures since the last join or start, then 10000 ms; a 30000 ms attempt limit; a refused password counts on reasons 15, 202 and 204 only; an unproven password stops after 2 refusals.
+- **Produces** (T-009 and T-010 rely on these names and types exactly). Header `lib_native/AstrOsWifiReconnect/include/wifi_reconnect.hpp`:
+
+```cpp
+enum class WifiLinkState { Off, Connecting, Connected };
+enum class WifiStep { None, Connect, Disconnect, Scan, Wait };
+
+struct WifiAction
+{
+    WifiStep step = WifiStep::None;
+    uint32_t timerMs = 0;         // Connect: the attempt limit; Wait: the wait
+    uint32_t timerToken = 0;      // Connect and Wait: hand back to OnTimer when the timer fires
+    bool stateChanged = false;    // State() differs from before this call: report it
+    bool passwordRefused = false; // stopped on an unproven password: show the modal
+    bool markProven = false;      // first join with an unproven password: store wifiProven = 1
+};
+
+namespace WifiReason // ESP-IDF's wifi_err_reason_t numbers; T-009 static_asserts each
+{
+constexpr uint8_t FourWayHandshakeTimeout = 15;
+constexpr uint8_t BeaconTimeout = 200;
+constexpr uint8_t NoApFound = 201;
+constexpr uint8_t AuthFail = 202;
+constexpr uint8_t HandshakeTimeout = 204;
+constexpr uint8_t NoApFoundWithCompatibleSecurity = 210;
+constexpr uint8_t NoApFoundInAuthmodeThreshold = 211;
+constexpr uint8_t NoApFoundInRssiThreshold = 212;
+} // namespace WifiReason
+
+bool IsPasswordRefusal(uint8_t reason);
+
+class WifiReconnect
+{
+public:
+    WifiAction Start(bool proven);              // boot with a saved network, or a Connect press (proven = false)
+    WifiAction ScanRequested();
+    WifiAction OnScanDone();
+    WifiAction OnDisconnected(uint8_t reason);  // WIFI_EVENT_STA_DISCONNECTED
+    WifiAction OnGotIp();                       // IP_EVENT_STA_GOT_IP
+    WifiAction OnLostIp();                      // IP_EVENT_STA_LOST_IP
+    WifiAction OnTimer(uint32_t token);         // the one timer fired
+    WifiAction OnConnectCallFailed();           // esp_wifi_connect() returned an error: no event will come
+    WifiAction OnDisconnectCallFailed();        // esp_wifi_disconnect() had nothing to disconnect: no event will come
+    WifiLinkState State() const;
+};
+```
+
+- **How the caller carries out an action** (the lib's README states it; T-009 follows it):
+  - **Timer first:** before any step other than `None`, stop the timer.
+  - `Connect`: call `esp_wifi_connect()`, then start the timer for `timerMs` with `timerToken`. If the call fails, feed `OnConnectCallFailed()`.
+  - `Wait`: start the timer for `timerMs` with `timerToken`.
+  - `Disconnect`: call `esp_wifi_disconnect()`. If it fails, feed `OnDisconnectCallFailed()`.
+  - `Scan`: start a non-blocking scan.
+  - **The flags,** whatever the step: report `State()` if `stateChanged`; show the modal if `passwordRefused`; store the key if `markProven`.
+  - **Chaining:** each fed call returns an action, carried out the same way.
+
+## Task
+
+1. **The lib** `lib_native/AstrOsWifiReconnect/`: `include/wifi_reconnect.hpp` (the Contract's declarations, plus the design's values as named `constexpr`s), `src/wifi_reconnect.cpp`, `CMakeLists.txt` (`idf_component_register(SRCS src/wifi_reconnect.cpp INCLUDE_DIRS include)`), and a `README.md`: what it decides, the carry-out rules above, purity.
+2. **The behavior, beyond the Contract** (the design's § T-009 and § T-010):
+   - **Waits:**
+     - The *n*th failure since the last join or start waits `kRetryWaitsMs[n-1]`, or 10000 from the fifth on.
+     - A drop from `Connected` is failure 1.
+     - Each `Connect` or `Wait` carries a fresh `timerToken`. `OnTimer` with any other token, or with nothing pending, returns `None`.
+   - **Disconnects it asked for:**
+     - A `Disconnect` it returns makes the next `OnDisconnected` (any reason) expected: not a failure and not a refusal.
+     - What follows is what it was for: `Connect` after a `Start`, `Scan` after a scan request, the next `Wait` after the attempt limit (that one counts as a failure, though not a refusal), and `Wait 1000` after a lost IP.
+     - `OnDisconnectCallFailed()` stands in for that event.
+   - **Start:**
+     - While `Connected`, or during an attempt: `Disconnect`, then `Connect`.
+     - While waiting or `Off`: `Connect` at once.
+     - During a scan: `None`, then `Connect` on `OnScanDone`.
+     - Every `Start` resets the failure and refusal counts and takes the new `proven` value.
+   - **Scan:**
+     - While `Connected`: `Scan`, and the state stays `Connected`.
+     - While waiting: `Scan`, the wait is dropped, then `Connect` on `OnScanDone`.
+     - During an attempt: `Disconnect`, then `Scan`, then `Connect`.
+     - While `Off`: `Scan`, then `None`.
+     - A second request during a scan: `None`.
+     - A scan resets the waits (the next failure waits 1000) but not the refusal count.
+   - **Lost IP:** while `Connected`, `Disconnect` and go `Connecting`. Otherwise `None`.
+   - **Password:**
+     - Proven: never stops.
+     - Unproven: the second refusal since the last `Start` with no join between returns `None` with `passwordRefused` and goes `Off`. Other failures neither count nor reset the count.
+     - `OnGotIp` with an unproven password sets `markProven` once, and from then on the password counts as proven.
+   - **After a stop:** everything but `Start` and `ScanRequested` returns `None`.
+3. **Tests** (`test/test_native/wifi_reconnect_tests.cpp`, suite `WifiReconnect`), each written and seen failing before its code:
+   - `StartsOff`: `State()` is `Off`.
+   - `StartConnectsAtOnce`: `Start(true)` gives `Connect`, `timerMs` 30000, `stateChanged`, state `Connecting`.
+   - `GotIpConnects`: then `OnGotIp()` gives `None`, `stateChanged`, state `Connected`.
+   - `WaitsGrowThenCap`: after `Start(true)`, seven rounds of `OnDisconnected(201)` then `OnTimer(token)`. The waits are 1000, 2000, 4000, 8000, 10000, 10000, 10000; each `OnTimer` gives `Connect` 30000.
+   - `StateChangedOnlyOnChanges`: in that series, only `Start` sets `stateChanged`.
+   - `DropWaitsOneSecond`: from `Connected`, `OnDisconnected(200)` gives `Wait` 1000, `stateChanged`, state `Connecting`.
+   - `GotIpResetsWaits`: three failures (waits 1000, 2000, 4000), `OnGotIp()`, `OnDisconnected(200)`: `Wait` 1000.
+   - `ShortDropsRejoinForever` (the old bug): 100 rounds of `Connected` → `OnDisconnected(200)` → `OnTimer` → `OnGotIp()`. Every drop waits 1000, and the state is never `Off`.
+   - `ProvenNeverStops`: `Start(true)`, then 1000 failures cycling reasons 15, 201, 202, 204, 200, 2. Never `Off`, never `passwordRefused`, and every wait from the fifth is 10000.
+   - `AttemptLimitAbandons`: `Start(true)`, `OnTimer(connect token)` gives `Disconnect`, `OnDisconnected(8)` gives `Wait` 1000.
+   - `ConnectPressWhileConnected`: from `Connected`, `Start(false)` gives `Disconnect`, `stateChanged`, state `Connecting`. `OnDisconnected(8)` gives `Connect` (not `Wait`).
+   - `ConnectPressDuringAttempt`: `Start(true)`, `Start(false)` gives `Disconnect`, `OnDisconnected(8)` gives `Connect`.
+   - `ConnectPressWhileWaiting`: after one failure, `Start(false)` gives `Connect` at once.
+   - `DisconnectCallFailedActsAsTheEvent`: from `Connected`, `Start(true)`, then `OnDisconnectCallFailed()` gives `Connect`.
+   - `ConnectCallFailedCountsAsFailure`: `Start(true)`, `OnConnectCallFailed()` gives `Wait` 1000.
+   - `StaleTimerIsIgnored`: `Start` (token t1), `OnDisconnected(201)` (token t2). `OnTimer(t1)` gives `None`, `OnTimer(t2)` gives `Connect`. After `OnGotIp()`, `OnTimer` with that attempt's token gives `None`.
+   - `LostIpWhileConnectedRejoins`: `OnLostIp()` gives `Disconnect`, `stateChanged`, state `Connecting`. `OnDisconnected(8)` gives `Wait` 1000.
+   - `LostIpWhileWaitingIsIgnored`: `None`.
+   - `ScanWhileConnectedKeepsTheConnection`: `ScanRequested()` gives `Scan` with no `stateChanged`. `OnScanDone()` gives `None`, state `Connected`.
+   - `ScanWhileWaitingPausesThenConnects`: after one failure, `ScanRequested()` gives `Scan`. `OnTimer(wait token)` gives `None`, and `OnScanDone()` gives `Connect` 30000.
+   - `ScanDuringAttemptDisconnectsFirst`: `Start`, `ScanRequested()` gives `Disconnect`, `OnDisconnected(8)` gives `Scan`, `OnScanDone()` gives `Connect`.
+   - `ScanResetsWaits`: four failures, a scan, `OnScanDone()`, `OnDisconnected(201)`: `Wait` 1000.
+   - `ScanWhileOff`: `Scan`, then `OnScanDone()` gives `None`, state `Off`.
+   - `SecondScanRequestIsIgnored`: during a scan, `ScanRequested()` gives `None`.
+   - `StartDuringScanConnectsAfterIt`: from `Off`, `ScanRequested()`, then `Start(false)` gives `None`, then `OnScanDone()` gives `Connect`.
+   - `PasswordReasons`: `IsPasswordRefusal` is true for 15, 202, 204 and false for 2, 8, 200, 201, 210, 211, 212.
+   - `UnprovenStopsAfterTwoRefusals`: `Start(false)`, `OnDisconnected(15)` gives `Wait` 1000, `OnTimer`, then `OnDisconnected(204)` gives `None`, `passwordRefused`, `stateChanged`, state `Off`.
+   - `NotFoundNeitherCountsNorResets`: `Start(false)`, then failures 15, 201 and 202 (each after its `OnTimer`): the 202 stops, with `passwordRefused`.
+   - `UnprovenJoinMarksProven`: `Start(false)`, `OnGotIp()` gives `markProven`. Then a drop and five refusals (reason 15): never `Off`.
+   - `ProvenJoinDoesNotMarkProven`: `Start(true)`, `OnGotIp()`: no `markProven`.
+   - `NewStartResetsRefusals`: `Start(false)`, refusal, `Start(false)`, refusal gives `Wait` (not `Off`). A second refusal then gives `Off`.
+   - `StoppedStaysOffUntilStart`: after a stop, `OnTimer` (any token), `OnDisconnected(201)` and `OnLostIp()` give `None`. `Start(false)` gives `Connect`.
+
+## Acceptance criteria
+
+- [ ] Every test above exists in suite `WifiReconnect`, was seen failing before its code, and passes: `scripts/native-tests.sh` reports 0 failures (T-007's `PanicSlot` tests included).
+- [ ] `scripts/check-native-purity.sh` prints `lib_native purity OK`.
+- [ ] The header declares exactly the Contract's names and types (T-009 and T-010 compile against them).
+- [ ] `./idf.sh build` passes with the lib compiled in, and `git status --porcelain` is clean afterwards.
+- [ ] clang-format 18.1.8 clean on the new files.
+- [ ] The lib's `README.md` states the carry-out rules.
+- [ ] The PR's four checks pass.
+
+## Out of scope
+
+- Any firmware wiring: the controller task, events, timers, NVS (T-009, T-010).
+- Messages and modals beyond the `passwordRefused` flag (T-010 shows it; T-011 owns request messages).
+- Roaming or picking the strongest access point.
+
+## Verification
+
+- `scripts/native-tests.sh`: all tests pass; the count matches the list above plus T-007's six.
+- `scripts/check-native-purity.sh`.
+- `./idf.sh build` and `git status --porcelain`.
+- `scripts/check-format.sh origin/develop HEAD`.
+
+## Implementation checklist
+
+<!-- Added when work STARTS, not at authoring time. Check off + commit as work proceeds. -->
+
+- [ ]

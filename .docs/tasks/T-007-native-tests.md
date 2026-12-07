@@ -1,0 +1,98 @@
+# T-007: Run native unit tests for pure firmware logic, like AstrOs.ESP
+
+<!-- File: .docs/tasks/T-007-native-tests.md. Branch: feature/T-007-native-tests. PR title: "T-007: Run native unit tests for pure firmware logic, like AstrOs.ESP".
+     Everything above "Implementation checklist" is written and committed BEFORE implementation code.
+     Sizing rules and rationale: .docs/agentic-workflow.md §1. -->
+
+## Context
+
+Jeff, 2026-12-07: "we should have native tests in this project where possible", as AstrOs.ESP has them. Project A's reconnect rules (T-008) and message choice (T-011) are the first real users; this task builds the target and proves it on `PanicSlot`, which is already pure.
+- Design: `.docs/specs/20261206-2129-wifi-reconnect-and-failure-messages-design.md` § T-007 (approved 2026-12-07).
+- Project: `PLAN.md` § WiFi that recovers by itself (A).
+- The model: AstrOs.ESP's `lib_native/` libs, `test/test_native/` googletest files and `native-purity` CI job (`../AstrOs.ESP/CLAUDE.md` § Adding a new extracted (PURE) lib). ESP runs them through PlatformIO's `[env:test]`; the Screen runs them through a host CMake project (the design's choice: no second build tool next to `./idf.sh`).
+
+## Contract (pinned — do not change)
+
+- **Firmware behavior:** none changes. `PanicSlot`'s code moves unchanged; only its include path changes.
+- **`PanicSlot`'s interface** (CLAUDE.md § The Panic button): `enum class PanicAction { NONE, STOP, CLEAR }`; `bool Request(PanicAction)`, `void Cancel()`, `PanicAction Take()`.
+- **`./idf.sh build`** stays the one firmware build path, with the same outputs (`build/main.bin`, `build/main.elf`, `build/flash_args`).
+- **The three existing PR checks** keep their job `name:`s: `Build (ESP-IDF v5.2.2 container)`, `clang-format (changed files)`, `Build-script unit tests`.
+- **The new check's name** is `Native unit tests`: Jeff's branch-protection rule matches it exactly.
+- **The purity rule:** nothing under `lib_native/` includes a header matching `#include[[:space:]]*[<"](freertos/|esp_|driver/|nvs_|sdmmc_|lvgl|cJSON)`.
+
+## Task
+
+1. **Layout:**
+   - `lib_native/README.md`: what PURE means (standard C++ only), the forbidden include prefixes, and how a lib serves both builds.
+   - `lib_native/AstrOsPanicSlot/include/panic_slot.hpp`: moved from `main/utility/panic_slot.hpp` with `git mv`, unchanged.
+   - `lib_native/AstrOsPanicSlot/CMakeLists.txt`: `idf_component_register(INCLUDE_DIRS include)`.
+   - `main/main.cpp:15` includes `<panic_slot.hpp>`.
+2. **Firmware build:**
+   - The root `CMakeLists.txt` sets `EXTRA_COMPONENT_DIRS` to `${CMAKE_CURRENT_LIST_DIR}/lib_native` before `include($ENV{IDF_PATH}/tools/cmake/project.cmake)`, so each `lib_native/<Lib>` is a component.
+   - `main` already requires every component (its `idf_component_register` names no `REQUIRES`), so `main/CMakeLists.txt` doesn't change.
+3. **Native build:**
+   - `test/CMakeLists.txt`: a plain CMake project (3.16 or later).
+     - C++ standard 23 with GNU extensions, the firmware's `-std=gnu++2b` (`build/compile_commands.json`).
+     - Warnings `-Wall -Wextra -Werror`.
+     - googletest through `FetchContent`, pinned to a release tarball by URL and `URL_HASH SHA256=…`.
+     - Every `lib_native/*/include` on the include path, every `lib_native/*/src/*.cpp` compiled.
+     - One test executable from `test/test_native/*.cpp`, linked with `GTest::gtest_main` and `Threads::Threads`, registered with `gtest_discover_tests`.
+   - `test/test_native/panic_slot_tests.cpp`: the tests below.
+   - `scripts/native-tests.sh`: configures into `build-native/` (repo root), builds, runs `ctest --test-dir build-native --output-on-failure`, and exits non-zero on any failure. It works from any directory, like `idf.sh`. `build-native/` goes in `.gitignore`.
+   - `scripts/check-native-purity.sh`: greps all of `lib_native/` with the Contract's pattern. It prints every hit and exits 1 on any hit, else prints `lib_native purity OK`.
+     - Every lib under `lib_native/` is PURE by definition, so there's no list to keep (ESP keeps one).
+4. **CI** (`.github/workflows/pr-validation.yml`): a job `native-tests` with `name: Native unit tests`, on `ubuntu-latest`, `timeout-minutes: 10`. Steps: checkout, `scripts/check-native-purity.sh`, `scripts/native-tests.sh`.
+5. **Tests** (`test/test_native/panic_slot_tests.cpp`, suite `PanicSlot`):
+   - `FirstTapAsksForWakeUp`: `EXPECT_TRUE(slot.Request(PanicAction::STOP))`.
+   - `SecondTapDoesNotAskForWakeUp`: `Request(STOP)` returns true, then `Request(STOP)` and `Request(CLEAR)` return false.
+   - `LastTapWins`: `Request(STOP)`, then `Request(CLEAR)`: `Take()` returns `CLEAR`.
+   - `TakeEmptiesTheSlot`: after `Request(STOP)` and `Take()`, `Take()` returns `NONE` and `Request(STOP)` returns true.
+   - `CancelEmptiesTheSlot`: after `Request(STOP)` and `Cancel()`, `Take()` returns `NONE` and `Request(CLEAR)` returns true.
+   - `TwoThreadsNeverQueueTwoWakeUps`: a tapper thread and a consumer thread, 200,000 taps, as T-006's scratch check did.
+     - The test keeps a count of queued wake-ups (incremented when `Request` returns true, decremented on each take). That count never exceeds 1.
+     - A take never comes back `NONE` while a wake-up is counted.
+     - After both threads finish and the last wake-up is taken, the slot is empty, and the last action taken equals the last action tapped.
+6. **Docs:**
+   - CLAUDE.md:
+     - § Branching: four required checks, naming `Native unit tests`.
+     - § Formatting and PR checks: the new job.
+     - A short § Native unit tests: `scripts/native-tests.sh`, the purity rule and script, host g++ and cmake, and adding a PURE lib (a directory under `lib_native/` with `include/`, optional `src/`, a `CMakeLists.txt` calling `idf_component_register`, and tests under `test/test_native/`).
+     - § Modules: the `utility/` row loses `PanicSlot`, and a `lib_native/` row is added.
+     - § Skills (TDD): pure logic goes in `lib_native/` with native tests (Jeff, 2026-12-07).
+     - § Things not in the repo: the tests line reads "native unit tests and the build scripts' unittests".
+   - `README.md`: how to run the native tests, if it lists build commands.
+   - `PLAN.md`: the Backlog's "A host test target for pure firmware logic" item is closed by this task.
+
+## Acceptance criteria
+
+- [ ] `scripts/native-tests.sh` passes locally: 6 tests in suite `PanicSlot`, 0 failures.
+- [ ] Each test seen failing first: with `Request` temporarily returning `true` always, `SecondTapDoesNotAskForWakeUp` and `TwoThreadsNeverQueueTwoWakeUps` fail. With `Take` temporarily not emptying the slot, `TakeEmptiesTheSlot` fails. Mutants reverted.
+- [ ] `scripts/check-native-purity.sh` prints `lib_native purity OK`. With a temporary `#include <esp_log.h>` in `panic_slot.hpp` it exits 1 and names the line; reverted.
+- [ ] `./idf.sh build` passes, and `git status --porcelain` is clean afterwards (no `sdkconfig` or `dependencies.lock` change).
+- [ ] The app binary is unchanged in behavior: `build/main.bin`'s size is within a few bytes of `develop`'s, or the difference is explained.
+- [ ] `scripts/native-tests.sh` works from `main/` as well as the repo root.
+- [ ] clang-format 18.1.8 is clean on every new and changed C/C++ file (`scripts/check-format.sh origin/develop HEAD`).
+- [ ] On the PR, `Native unit tests` runs green alongside the other three checks.
+- [ ] CLAUDE.md, README (if applicable) and `PLAN.md` updated as in Task step 6.
+- [ ] Post-merge (Jeff): the `Native unit tests` branch-protection rule exists on `main`, `develop` and `release/*`.
+
+## Out of scope
+
+- Moving other logic into `lib_native/` (script JSON parsing needs cJSON; a later candidate). T-008 and T-011 add their own libs.
+- A PlatformIO env or ESP-IDF's `linux` target (rejected in the design).
+- Running the native tests inside the `./idf.sh` container.
+- Code coverage reports.
+
+## Verification
+
+- `scripts/native-tests.sh` (root and `main/`), `scripts/check-native-purity.sh`, the mutant checks above.
+- `./idf.sh build`, `git status --porcelain`, and `ls -l build/main.bin` against a `develop` build.
+- `scripts/check-format.sh origin/develop HEAD`.
+- `python3 -m unittest discover -s scripts -p 'test_*.py'` still passes.
+- The PR's checks on GitHub: four green.
+
+## Implementation checklist
+
+<!-- Added when work STARTS, not at authoring time. Check off + commit as work proceeds. -->
+
+- [ ]
