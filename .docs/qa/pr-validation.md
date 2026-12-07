@@ -29,7 +29,7 @@ Covers `.github/workflows/pr-validation.yml`, `scripts/check-format.sh` and `.gi
 ### 4. PR checks pass
 1. Push a branch and open a PR to `develop`. For a throwaway, one empty commit is enough (`git commit --allow-empty`).
 
-**Expected:** `Build (ESP-IDF v5.2.2 container)`, `clang-format (changed files)`, `Build-script unit tests` and `Native unit tests` are green. The native job's log ends with `100% tests passed, 0 tests failed out of N` (9 as of T-007). The build log has `-- App "main" version: 1.0.0-dev.N` (not `-dev.0`: that would mean git failed inside the container). N is one more than the branch tip's `git rev-list --count`, because GitHub builds the PR's merge commit.
+**Expected:** `Build (ESP-IDF v5.2.2 container)`, `clang-format (changed files)`, `Build-script unit tests` and `Native unit tests` are green. The native job's log ends with `100% tests passed, 0 tests failed`, out of the count in case 11. The build log has `-- App "main" version: 1.0.0-dev.N` (not `-dev.0`: that would mean git failed inside the container). N is one more than the branch tip's `git rev-list --count`, because GitHub builds the PR's merge commit.
 
 ### 5. A misformatted file fails `format`
 1. On the PR branch, commit a misformatted line in a `main/` file with `git commit --no-verify` (with the hook active, a plain commit would fix the line), and push.
@@ -69,7 +69,7 @@ Covers `.github/workflows/pr-validation.yml`, `scripts/check-format.sh` and `.gi
 1. `scripts/native-tests.sh` from the repo root.
 2. `cd main && ../scripts/native-tests.sh`
 
-**Expected:** each run ends with `100% tests passed, 0 tests failed out of 9` (suites `PanicSlot` and `NativeBuild`), exit status 0. Configure output stays hidden unless configure fails. The build goes to `build-native/` (gitignored).
+**Expected:** each run ends with `100% tests passed, 0 tests failed out of 48`, exit status 0. The count is 48 as of T-008 (suites `PanicSlot`, `NativeBuild` and `WifiReconnect`), and each new test adds one; cases 4 and 13 refer to it here. Configure output stays hidden unless configure fails. The build goes to `build-native/` (gitignored).
 
 ### 12. The purity guard passes
 1. `scripts/check-native-purity.sh`
@@ -80,7 +80,7 @@ Covers `.github/workflows/pr-validation.yml`, `scripts/check-format.sh` and `.gi
 1. On the PR branch, in `test/test_native/panic_slot_tests.cpp`'s `FirstTapAsksForWakeUp`, change `EXPECT_TRUE` to `EXPECT_FALSE`. Commit and push.
 
 **Expected:**
-- `Native unit tests` goes red. Its log shows `PanicSlot.FirstTapAsksForWakeUp ...***Failed`, `89% tests passed, 1 tests failed out of 9` and `The following tests FAILED:`.
+- `Native unit tests` goes red. Its log shows `PanicSlot.FirstTapAsksForWakeUp ...***Failed`, `1 tests failed out of` the count in case 11, and `The following tests FAILED:`.
 - The other three checks stay green.
 - Locally, `scripts/native-tests.sh` prints the same and exits 8.
 

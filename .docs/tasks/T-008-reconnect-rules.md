@@ -169,6 +169,45 @@ public:
 - [x] Slice 3: lost IP, stray events: 1 of 4 RED, then GREEN (the three "ignored" tests pass on arrival; mutant-checked below)
 - [x] Slice 4: scan, and changes during a scan: 11 of 11 RED, then GREEN
 - [x] Slice 5: the password rule: 6 of 8 RED, then GREEN (`ProvenJoinDoesNotMarkProven` and `ProvenNeverStops` pass on arrival; mutant-checked below)
-- [ ] Mutants for the tests that pass on arrival
-- [ ] Lib README (carry-out rules), `lib_native/README.md` row, CLAUDE.md, `pr-validation.md` counts
-- [ ] `./idf.sh build` and `git status --porcelain`; clang-format; final review
+- [x] Mutants for the tests that pass on arrival: each of the seven caught its mutant (see Results)
+- [x] Lib README (what it decides; the carry-out rules), `lib_native/README.md` row, CLAUDE.md, `pr-validation.md` counts (one count, in case 11)
+- [x] `./idf.sh build` and `git status --porcelain`; purity; clang-format
+- [ ] Final review (fresh reviewer) and its fixes
+- [ ] On GitHub: the PR's four checks
+- [ ] Done (on `develop` after the merge): task file to `completed/`, `PLAN.md` checkbox, Status and Log
+
+**Rulings** (builder decisions the task leaves open; each pinned by a test):
+- **Seven tests beyond the task's 32**, so the count is 39, plus T-007's nine, making 48. They pin event/phase pairs the task leaves open, which T-009 will feed:
+  - `ConnectPressWhileDisconnectingConnectsAfterTheEvent`
+  - `DisconnectWhileWaitingIsIgnored`
+  - `GotIpOutsideAnAttemptIsIgnored`
+  - `ConnectPressDuringConnectedScanReconnectsAfterIt`
+  - `DropDuringConnectedScanConnectsAfterIt`
+  - `LostIpDuringConnectedScanReconnectsAfterIt`
+  - `ScanRequestDuringOurDisconnectScansThenConnects`
+
+  Cost if wrong: seven tests to delete.
+- **A Connect press during a scan reports `Connecting` at once:** `stateChanged` is set on the `Start` that returns `None`. Cost if wrong: the amber shows a scan later.
+- **A drop or lost IP during a connected scan rejoins at once when the scan ends** (a lost IP disconnects first), not from a 1 s wait. The design says the first attempt after a scan goes at once. Cost if wrong: up to 1 s sooner.
+- **A scan request during one of our own disconnects survives a later Connect press:** scan, then connect. Cost if wrong: none.
+- **Stray events are ignored:** a disconnect with no attempt in flight (waiting, off, or scanning while not joined), and got IP outside an attempt. ESP-IDF sends one disconnect per attempt. Cost if wrong: none, since no attempt is in flight to fail.
+- **`NewStartResetsRefusals` needs the retry's `OnTimer` before its last refusal,** because a refusal while waiting would be a stray. The task's other tests say "each after its OnTimer". Cost if wrong: none.
+- **Verification's "plus T-007's six" is nine now:** T-007's final review added suite `NativeBuild`.
+
+**Finding for T-009 (no code change here):**
+- By the Contract, a `Disconnect` starts no timer. If `esp_wifi_disconnect()` succeeds but no event ever comes, the rules wait in `Disconnecting` forever.
+- The lib README tells T-009's bench to confirm that each `Disconnect` path gets its event.
+- A guard timer would change the Contract: Jeff's call.
+
+**Results:**
+- `scripts/native-tests.sh`: 48/48 (39 in `WifiReconnect`). Each slice was RED first: 10 of 11, 4 of 5, 1 of 4, 11 of 11, and 6 of 8.
+- Seven tests passed on arrival, because the behavior already existed or ignoring is the default. Each was caught by a mutant that breaks exactly its rule:
+  - `StartsOff`: the initial state is `Connecting`.
+  - `ConnectPressWhileWaiting`: `Start` keeps the failures.
+  - `LostIpWhileWaitingIsIgnored`: lost IP acts while waiting.
+  - `DisconnectWhileWaitingIsIgnored`: a stray disconnect is counted.
+  - `GotIpOutsideAnAttemptIsIgnored`: got IP is accepted while waiting.
+  - `ProvenJoinDoesNotMarkProven`: `markProven` is always set.
+  - `ProvenNeverStops`: refusals count for a proven password.
+- `./idf.sh build` passes. ESP-IDF lists `AstrOsWifiReconnect` as a component and compiles it with no warnings. `main.bin` is still 1,778,080 bytes: the lib is unused until T-009. `git status` is clean afterwards (no `sdkconfig` change).
+- Purity OK. clang-format 18.1.8 is clean on the three new C++ files.

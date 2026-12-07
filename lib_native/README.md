@@ -35,3 +35,4 @@ Pure code still uses the standard library freely (`<atomic>`, `<string>`, `<cstd
 | Lib | What it holds |
 |---|---|
 | `AstrOsPanicSlot` | `PanicSlot`, the Panic button's pending action: the last tap wins, at most one wake-up queued (CLAUDE.md § The Panic button). Header-only. |
+| `AstrOsWifiReconnect` | `WifiReconnect`, the WiFi reconnect rules: events in, actions out (retry waits, the attempt limit, scans, the password rule). The WiFi controller task wires it up from T-009. Its README states how the caller carries out each action. |
