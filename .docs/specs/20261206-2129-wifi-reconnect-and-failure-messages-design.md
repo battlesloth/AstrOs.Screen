@@ -173,7 +173,7 @@ The controller tells `uiQueue` only on a state change (`WIFI_CONNECTING`, `WIFI_
 **Connect:** stop whatever is in flight, set the new config, reset the waits, attempt at once.
 
 **Status in `main.cpp`:**
-- `isWifiConnected` becomes a three-valued atomic status (off, connecting, connected). *Amended in planning (2026-12-07, for Jeff to confirm with the task files):* the controller task owns it (`WifiController::LinkState()`) and stores each new state before posting the state message. It's no longer set in `uiUpdateTask`. That lets `httpClient` read it too (T-011), and it never lags behind `uiQueue`.
+- `isWifiConnected` becomes a three-valued atomic status (off, connecting, connected). *Amended in planning, confirmed by Jeff (2026-12-07):* the controller task owns it (`WifiController::LinkState()`) and stores each new state before posting the state message. It's no longer set in `uiUpdateTask`. That lets `httpClient` read it too (T-011), and it never lags behind `uiQueue`.
 - Only `connected` counts as connected. Presses while connecting take the not-connected path at once, and the panic-state poll pauses (`postPanicStateCheck`). `WIFI_CONNECTED` still posts a panic-state check, so the button catches up on rejoin.
 - T-009 keeps today's "Not connected to wifi" text; T-011 splits it by status.
 

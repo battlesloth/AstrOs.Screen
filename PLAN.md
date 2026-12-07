@@ -5,7 +5,7 @@ Workflow rules: `CLAUDE.md` (Workflow section). Rationale and templates: `.docs/
 ## Status
 
 Active:  WiFi that recovers by itself (A): designed and split into T-007–T-011 (§ WiFi that recovers by itself (A)). Release pipeline (C): T-001–T-003 done; T-004 held on purpose (Next)
-Now:     T-007 (native unit tests) on `feature/T-007-native-tests`. Jeff: confirm the planning amendment (the controller task owns the WiFi status; spec § T-009), rule on the slot-drain suggestion (Backlog, "A dropped panic has no modal"), and delete `ci/T-003-github-check` on GitHub (the local copy is gone)
+Now:     T-007 (native unit tests) on `feature/T-007-native-tests`. Jeff: rule on the slot-drain suggestion (Backlog, "A dropped panic has no modal"), and delete `ci/T-003-github-check` on GitHub (the local copy is gone)
 Next:    T-008 → T-009 → T-010 / T-011, then maybe B (UI speed). The first `develop` → `main` merge, which publishes `v1.0.0-RC.1` and closes T-004, waits until A lands (Jeff, 2026-12-05). Jeff also rules on the release guards (Backlog)
 Blocked: none (`develop` is pushed and protected like AstrOs.ESP's)
 Last:    2026-12-07: project A designed with Jeff (spec approved) and split into T-007–T-011; native unit tests adopted, like AstrOs.ESP's. Earlier: T-006 done (PR #4)
@@ -163,7 +163,7 @@ Spec: `.docs/specs/20261205-1908-panic-stop-and-clear-design.md` (approved 2026-
     - native unit tests like AstrOs.ESP's, as A's first task.
   - My calls, approved with the spec: a dedicated WiFi controller task; native tests through a host CMake project and googletest; the 30 s abandon; two refusals before stopping; the message wording
   - A fresh builder check found the WiFi-dropped-mid-request gap and the sync wipe; both are in T-011
-  - Planning amendment, for Jeff to confirm: the controller task owns the WiFi status (`LinkState()`), not `uiUpdateTask`
+  - Planning amendment, confirmed by Jeff: the controller task owns the WiFi status (`LinkState()`), not `uiUpdateTask`. Execution: native, one task per session
 - 2026-12-06: Project A's bench repro run: the main suspect is confirmed, no code change (§ WiFi that recovers by itself (A), Findings)
   - A drop longer than about 12 s is permanent: five retries back to back, then red, and no further attempt with the access point back. Booting with the access point down gives up at 16.4 s
   - Reconnecting (amber) still counts as connected: polls failed through the retries
