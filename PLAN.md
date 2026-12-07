@@ -5,7 +5,7 @@ Workflow rules: `CLAUDE.md` (Workflow section). Rationale and templates: `.docs/
 ## Status
 
 Active:  WiFi that recovers by itself (A): T-007 and T-008 done; T-009–T-011 to go (§ WiFi that recovers by itself (A)). Release pipeline (C): T-001–T-003 done; T-004 held on purpose (Next)
-Now:     T-009 (the WiFi controller task), in its own session; start from its task file's "Notes from T-008's review". Also a quick fix: close the purity check's gaps (Jeff, 2026-12-07). Jeff: delete `ci/T-003-github-check` on GitHub (the local copy is gone)
+Now:     T-009 (the WiFi controller task), in its own session; start from its task file's "Notes from T-008's review". Also a quick fix: close the purity check's gaps (Jeff, 2026-12-07).
 Next:    T-010 / T-011, and the standalone T-012 and T-013 (T-013 before the first `develop` → `main` merge), then maybe B (UI speed). The first `develop` → `main` merge, which publishes `v1.0.0-RC.1` and closes T-004, waits until A lands (Jeff, 2026-12-05).
 Blocked: none (`develop` is pushed and protected like AstrOs.ESP's)
 Last:    2026-12-07: T-008 done (PR #6, merged as `c8e4ab5`). Every WiFi reconnect decision is pure code with 51 native tests, plus guard timers at Jeff's ruling. Earlier the same day, T-007 done (PR #5), and project A designed and split into T-007–T-011
