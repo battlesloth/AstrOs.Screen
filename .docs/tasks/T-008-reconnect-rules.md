@@ -162,4 +162,13 @@ public:
 
 <!-- Added when work STARTS, not at authoring time. Check off + commit as work proceeds. -->
 
-- [ ]
+- [x] Branch `feature/T-008-reconnect-rules` off `develop` at `0cc8617`
+- [x] Header (the Contract, plus `kRetryWaitsMs`, `kRetryWaitCapMs`, `kAttemptLimitMs`, `kRefusalsToStop`), component `CMakeLists.txt`, an empty-action scaffold
+- [x] Slice 1 (start, join, waits, drops, attempt limit, failed connect call, stale timers): 10 of 11 RED on the scaffold, then GREEN (`StartsOff` checks the default; mutant-checked below)
+- [ ] Slice 2: Connect presses, failed disconnect call
+- [ ] Slice 3: lost IP
+- [ ] Slice 4: scan
+- [ ] Slice 5: the password rule
+- [ ] Mutants for the tests that pass on arrival
+- [ ] Lib README (carry-out rules), `lib_native/README.md` row, CLAUDE.md, `pr-validation.md` counts
+- [ ] `./idf.sh build` and `git status --porcelain`; clang-format; final review

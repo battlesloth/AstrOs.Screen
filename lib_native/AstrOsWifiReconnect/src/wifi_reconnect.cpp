@@ -1,0 +1,173 @@
+#include "wifi_reconnect.hpp"
+
+#include <iterator>
+
+bool IsPasswordRefusal(uint8_t)
+{
+    return false;
+}
+
+// Runs one rule and sets stateChanged from State() before and after it, so no rule can forget to.
+template <typename Rule> WifiAction WifiReconnect::Reported(Rule rule)
+{
+    const WifiLinkState before = state_;
+    WifiAction action = rule();
+    action.stateChanged = state_ != before;
+    return action;
+}
+
+// A fresh token for the timer about to start; any earlier token goes stale.
+uint32_t WifiReconnect::NextToken()
+{
+    if (++lastToken_ == 0) // 0 means "no timer"
+    {
+        ++lastToken_;
+    }
+    timerToken_ = lastToken_;
+    return timerToken_;
+}
+
+WifiAction WifiReconnect::BeginConnect()
+{
+    phase_ = Phase::Attempting;
+    state_ = WifiLinkState::Connecting;
+    WifiAction action;
+    action.step = WifiStep::Connect;
+    action.timerMs = kAttemptLimitMs;
+    action.timerToken = NextToken();
+    return action;
+}
+
+// The wait after failure number failures_ (1 or more).
+WifiAction WifiReconnect::BeginWait()
+{
+    phase_ = Phase::Waiting;
+    state_ = WifiLinkState::Connecting;
+    WifiAction action;
+    action.step = WifiStep::Wait;
+    action.timerMs = failures_ <= std::size(kRetryWaitsMs) ? kRetryWaitsMs[failures_ - 1] : kRetryWaitCapMs;
+    action.timerToken = NextToken();
+    return action;
+}
+
+WifiAction WifiReconnect::BeginDisconnect(AfterDisconnect then)
+{
+    phase_ = Phase::Disconnecting;
+    afterDisconnect_ = then;
+    state_ = WifiLinkState::Connecting;
+    timerToken_ = 0;
+    WifiAction action;
+    action.step = WifiStep::Disconnect;
+    return action;
+}
+
+// One more failure, then its wait.
+WifiAction WifiReconnect::Failed()
+{
+    timerToken_ = 0;
+    if (failures_ < UINT8_MAX)
+    {
+        ++failures_;
+    }
+    return BeginWait();
+}
+
+WifiAction WifiReconnect::Start(bool)
+{
+    return Reported(
+        [&]
+        {
+            failures_ = 0;
+            return BeginConnect();
+        });
+}
+
+WifiAction WifiReconnect::ScanRequested()
+{
+    return {};
+}
+
+WifiAction WifiReconnect::OnScanDone()
+{
+    return {};
+}
+
+WifiAction WifiReconnect::OnDisconnected(uint8_t)
+{
+    return Reported(
+        [&]
+        {
+            switch (phase_)
+            {
+            case Phase::Attempting:
+                return Failed();
+            case Phase::Connected: // a drop: failure 1
+                failures_ = 0;
+                return Failed();
+            case Phase::Disconnecting: // expected: ours
+                return BeginWait();
+            default:
+                return WifiAction{};
+            }
+        });
+}
+
+WifiAction WifiReconnect::OnGotIp()
+{
+    return Reported(
+        [&]
+        {
+            if (phase_ != Phase::Attempting)
+            {
+                return WifiAction{};
+            }
+            phase_ = Phase::Connected;
+            state_ = WifiLinkState::Connected;
+            timerToken_ = 0;
+            failures_ = 0;
+            return WifiAction{};
+        });
+}
+
+WifiAction WifiReconnect::OnLostIp()
+{
+    return {};
+}
+
+WifiAction WifiReconnect::OnTimer(uint32_t token)
+{
+    return Reported(
+        [&]
+        {
+            if (token == 0 || token != timerToken_)
+            {
+                return WifiAction{};
+            }
+            timerToken_ = 0;
+            if (phase_ == Phase::Waiting)
+            {
+                return BeginConnect();
+            }
+            // The attempt limit: abandon the attempt, counted as a failure.
+            if (failures_ < UINT8_MAX)
+            {
+                ++failures_;
+            }
+            return BeginDisconnect(AfterDisconnect::RetryWait);
+        });
+}
+
+WifiAction WifiReconnect::OnConnectCallFailed()
+{
+    return Reported([&] { return phase_ == Phase::Attempting ? Failed() : WifiAction{}; });
+}
+
+WifiAction WifiReconnect::OnDisconnectCallFailed()
+{
+    return {};
+}
+
+WifiLinkState WifiReconnect::State() const
+{
+    return state_;
+}

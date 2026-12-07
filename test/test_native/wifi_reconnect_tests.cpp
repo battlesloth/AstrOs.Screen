@@ -1,0 +1,165 @@
+#include <gtest/gtest.h>
+
+#include <ostream>
+
+#include <wifi_reconnect.hpp>
+
+// The reconnect rules (T-008): spec § T-009 and § T-010, task file .docs/tasks/T-008-reconnect-rules.md.
+
+void PrintTo(WifiStep step, std::ostream *os)
+{
+    static const char *const names[] = {"None", "Connect", "Disconnect", "Scan", "Wait"};
+    *os << names[static_cast<int>(step)];
+}
+
+void PrintTo(WifiLinkState state, std::ostream *os)
+{
+    static const char *const names[] = {"Off", "Connecting", "Connected"};
+    *os << names[static_cast<int>(state)];
+}
+
+namespace
+{
+    // ESP-IDF's WIFI_REASON_ASSOC_LEAVE: the disconnect event that follows our own esp_wifi_disconnect().
+    constexpr uint8_t kAssocLeave = 8;
+
+    // Start(proven), then join: the rules are Connected.
+    WifiReconnect Joined(bool proven = true)
+    {
+        WifiReconnect r;
+        r.Start(proven);
+        r.OnGotIp();
+        EXPECT_EQ(r.State(), WifiLinkState::Connected);
+        return r;
+    }
+} // namespace
+
+TEST(WifiReconnect, StartsOff)
+{
+    WifiReconnect r;
+    EXPECT_EQ(r.State(), WifiLinkState::Off);
+}
+
+TEST(WifiReconnect, StartConnectsAtOnce)
+{
+    WifiReconnect r;
+    WifiAction a = r.Start(true);
+    EXPECT_EQ(a.step, WifiStep::Connect);
+    EXPECT_EQ(a.timerMs, 30000u);
+    EXPECT_NE(a.timerToken, 0u);
+    EXPECT_TRUE(a.stateChanged);
+    EXPECT_EQ(r.State(), WifiLinkState::Connecting);
+}
+
+TEST(WifiReconnect, GotIpConnects)
+{
+    WifiReconnect r;
+    r.Start(true);
+    WifiAction a = r.OnGotIp();
+    EXPECT_EQ(a.step, WifiStep::None);
+    EXPECT_TRUE(a.stateChanged);
+    EXPECT_EQ(r.State(), WifiLinkState::Connected);
+}
+
+TEST(WifiReconnect, WaitsGrowThenCap)
+{
+    WifiReconnect r;
+    r.Start(true);
+    for (uint32_t ms : {1000u, 2000u, 4000u, 8000u, 10000u, 10000u, 10000u})
+    {
+        WifiAction wait = r.OnDisconnected(WifiReason::NoApFound);
+        EXPECT_EQ(wait.step, WifiStep::Wait);
+        EXPECT_EQ(wait.timerMs, ms);
+        WifiAction retry = r.OnTimer(wait.timerToken);
+        EXPECT_EQ(retry.step, WifiStep::Connect);
+        EXPECT_EQ(retry.timerMs, 30000u);
+    }
+}
+
+TEST(WifiReconnect, StateChangedOnlyOnChanges)
+{
+    WifiReconnect r;
+    EXPECT_TRUE(r.Start(true).stateChanged);
+    for (int i = 0; i < 7; i++)
+    {
+        WifiAction wait = r.OnDisconnected(WifiReason::NoApFound);
+        EXPECT_FALSE(wait.stateChanged) << "failure " << i + 1;
+        EXPECT_FALSE(r.OnTimer(wait.timerToken).stateChanged) << "retry " << i + 1;
+    }
+    EXPECT_EQ(r.State(), WifiLinkState::Connecting);
+}
+
+TEST(WifiReconnect, DropWaitsOneSecond)
+{
+    WifiReconnect r = Joined();
+    WifiAction a = r.OnDisconnected(WifiReason::BeaconTimeout);
+    EXPECT_EQ(a.step, WifiStep::Wait);
+    EXPECT_EQ(a.timerMs, 1000u);
+    EXPECT_TRUE(a.stateChanged);
+    EXPECT_EQ(r.State(), WifiLinkState::Connecting);
+}
+
+TEST(WifiReconnect, GotIpResetsWaits)
+{
+    WifiReconnect r;
+    r.Start(true);
+    for (uint32_t ms : {1000u, 2000u, 4000u})
+    {
+        WifiAction wait = r.OnDisconnected(WifiReason::NoApFound);
+        EXPECT_EQ(wait.timerMs, ms);
+        r.OnTimer(wait.timerToken);
+    }
+    r.OnGotIp();
+    WifiAction a = r.OnDisconnected(WifiReason::BeaconTimeout);
+    EXPECT_EQ(a.step, WifiStep::Wait);
+    EXPECT_EQ(a.timerMs, 1000u);
+}
+
+// The old bug: a budget of five retries per power-on, spent by short drops that each rejoined.
+TEST(WifiReconnect, ShortDropsRejoinForever)
+{
+    WifiReconnect r = Joined();
+    for (int round = 0; round < 100; round++)
+    {
+        WifiAction wait = r.OnDisconnected(WifiReason::BeaconTimeout);
+        ASSERT_EQ(wait.step, WifiStep::Wait) << "round " << round;
+        EXPECT_EQ(wait.timerMs, 1000u) << "round " << round;
+        EXPECT_EQ(r.State(), WifiLinkState::Connecting) << "round " << round;
+        EXPECT_EQ(r.OnTimer(wait.timerToken).step, WifiStep::Connect) << "round " << round;
+        r.OnGotIp();
+        ASSERT_EQ(r.State(), WifiLinkState::Connected) << "round " << round;
+    }
+}
+
+TEST(WifiReconnect, AttemptLimitAbandons)
+{
+    WifiReconnect r;
+    WifiAction connect = r.Start(true);
+    EXPECT_EQ(r.OnTimer(connect.timerToken).step, WifiStep::Disconnect);
+    WifiAction a = r.OnDisconnected(kAssocLeave);
+    EXPECT_EQ(a.step, WifiStep::Wait);
+    EXPECT_EQ(a.timerMs, 1000u);
+}
+
+TEST(WifiReconnect, ConnectCallFailedCountsAsFailure)
+{
+    WifiReconnect r;
+    r.Start(true);
+    WifiAction a = r.OnConnectCallFailed();
+    EXPECT_EQ(a.step, WifiStep::Wait);
+    EXPECT_EQ(a.timerMs, 1000u);
+}
+
+TEST(WifiReconnect, StaleTimerIsIgnored)
+{
+    WifiReconnect r;
+    uint32_t t1 = r.Start(true).timerToken;
+    uint32_t t2 = r.OnDisconnected(WifiReason::NoApFound).timerToken;
+    EXPECT_NE(t1, t2);
+    EXPECT_EQ(r.OnTimer(t1).step, WifiStep::None);
+    WifiAction retry = r.OnTimer(t2);
+    EXPECT_EQ(retry.step, WifiStep::Connect);
+    r.OnGotIp();
+    EXPECT_EQ(r.OnTimer(retry.timerToken).step, WifiStep::None);
+    EXPECT_EQ(r.State(), WifiLinkState::Connected);
+}
