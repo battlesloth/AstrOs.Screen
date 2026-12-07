@@ -1,13 +1,17 @@
 # Native unit tests: lib_native/ (PURE code, standard C++ only) built for the host with googletest.
 # Run through scripts/native-tests.sh, locally and in CI. The firmware builds the same lib_native/ sources as
 # ESP-IDF components (EXTRA_COMPONENT_DIRS in the root CMakeLists.txt).
-cmake_minimum_required(VERSION 3.16)
+# 3.24: FetchContent's DOWNLOAD_EXTRACT_TIMESTAMP (and scripts/native-tests.sh uses ctest --test-dir, 3.20).
+cmake_minimum_required(VERSION 3.24)
 project(astros_screen_native_tests CXX)
 
 # The firmware compiles C++ as -std=gnu++2b (ESP-IDF 5.2.2), so code that passes here also builds on the target.
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS ON)
+# Also like the firmware: no exceptions, no RTTI (sdkconfig), unsigned char (the Xtensa toolchain). googletest builds
+# the same way, so its library and headers agree. test_native/native_build_tests.cpp pins these.
+add_compile_options(-fno-exceptions -fno-rtti -funsigned-char)
 
 include(FetchContent)
 FetchContent_Declare(

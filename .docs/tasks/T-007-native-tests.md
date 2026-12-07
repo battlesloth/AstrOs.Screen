@@ -103,7 +103,7 @@ Jeff, 2026-12-07: "we should have native tests in this project where possible", 
 - [x] CI job `native-tests` (`name: Native unit tests`)
 - [x] `./idf.sh build`, `git status --porcelain`, app size; clang-format; the build-script unittests
 - [x] Docs: `lib_native/README.md`, CLAUDE.md, README
-- [ ] Final review (fresh reviewer) and its fixes
+- [x] Final review (fresh reviewer, Opus) and its fixes
 - [ ] On GitHub: the PR's four checks; then Jeff adds the `Native unit tests` branch-protection rule
 - [ ] Done (on `develop` after the merge, as for T-006): task file to `completed/`, `PLAN.md` checkbox, Backlog's "host test target" item closed, Status and Log
 
@@ -111,6 +111,8 @@ Jeff, 2026-12-07: "we should have native tests in this project where possible", 
 - cmake comes from `$CMAKE`, else `PATH`, else PlatformIO's `~/.platformio/packages/tool-cmake/bin/cmake` (ctest beside it). Jeff's host has g++ 13.3 but no cmake, and `check-format.sh` already falls back to PlatformIO's clang-format the same way. Cost if wrong: someone without either gets a clear `cmake not found` message.
 - googletest is v1.17.0, from the release asset `googletest-1.17.0.tar.gz` (SHA-256 `65fab701…f10b27c`) rather than the tag archive, whose bytes GitHub doesn't promise to keep stable. Cost if wrong: a version bump.
 - `PLAN.md` changes wait for the done commit on `develop` after the merge, as T-006's did, so the branch doesn't conflict with doc commits on `develop`. Cost if wrong: none.
+- Task step 3's "CMake (3.16 or later)" was wrong: `DOWNLOAD_EXTRACT_TIMESTAMP` needs 3.24, and `ctest --test-dir` needs 3.20. Raised to 3.24 (final review, Important 2). Cost if wrong: none.
+- Task step 6's `lib_native/` row in CLAUDE.md § Modules became a sentence under the table, because that table is headed "Modules (`main/`)". Cost if wrong: none.
 
 **Results:**
 - Native: `scripts/native-tests.sh`, 6/6 in suite `PanicSlot`, 0.06 s. The same result from `main/`.
@@ -122,3 +124,41 @@ Jeff, 2026-12-07: "we should have native tests in this project where possible", 
 - Purity: `lib_native purity OK`. A planted `#include <esp_log.h>` exits 1, naming `panic_slot.hpp:5`; so does `#include "freertos/FreeRTOS.h"`.
 - `./idf.sh build` passes. ESP-IDF lists `AstrOsPanicSlot` as a component, and `build/main.bin` is 1,778,080 bytes, the same as the last `develop` build. `git status --porcelain` shows only this task's files (no `sdkconfig` or `dependencies.lock`).
 - clang-format 18.1.8 clean. Build-script unittests: 43 OK.
+
+**Final review** (fresh reviewer, Opus; verdict "with fixes"). It re-ran everything except `./idf.sh`:
+- the scripts from `/tmp`, offline (`unshare -rn`), and across cmake 3.22, 4.5 and 3.30 on a stale `build-native/`;
+- ThreadSanitizer on the stress test (clean), and 500 repeats (500 passes);
+- a load-then-store `Request` race mutant, caught 10 of 10 on several cores.
+
+It also confirmed firmware behavior is unchanged from `build/compile_commands.json`: `AstrOsPanicSlot` is a config-only component, and `main.cpp` gets its include path.
+- Final: fixed (Important 1) the native build allowed exceptions and RTTI; the firmware compiles with `-fno-exceptions -fno-rtti`. A `try`/`catch` around `std::stoi` would have passed natively and aborted on the Screen.
+  - The fix: `add_compile_options(-fno-exceptions -fno-rtti -funsigned-char)` in `test/CMakeLists.txt`, which googletest builds with too.
+  - New suite `NativeBuild` (`ExceptionsAreOff`, `RttiIsOff`, `CharIsUnsigned`): RED, 3 of 9 failing, then GREEN, 9 of 9.
+  - A probe with `try { std::stoi } catch` now fails to compile ("exception handling disabled").
+- Final: Ruling: the reviewer's Minor 2 (signed `char` on the host) was re-graded to Important and fixed with Important 1. It has the same effect: the host approves code that behaves differently on the Screen. `xtensa-esp32s3-elf-g++` defines `__CHAR_UNSIGNED__` (checked in the container). The 4-byte `long`/`size_t`/pointer gap can't be emulated without multilib, so `lib_native/README.md` and CLAUDE.md say to use fixed-width types. Cost if wrong: none (one flag).
+- Final: fixed (Important 2) the cmake minimum.
+  - The fix: `cmake_minimum_required(VERSION 3.24)`.
+  - RED: cmake 3.22.6 failed with the misleading `URL_HASH … must be ALGO=value`. GREEN: it fails with `CMake 3.24 or higher is required`. Suite 9 of 9.
+  - The script's not-found message and CLAUDE.md say 3.24+.
+- Final: minor (deferred): purity-guard gaps, worth Jeff's ruling, since the pattern is pinned in the Contract.
+  - It misses `# include` (with a space), `sdkconfig.h`, `soc/`, `hal/`, `lwip/`, `mbedtls/`, and includes guarded by `ESP_PLATFORM`. The native compile catches most of these anyway.
+  - A commented-out include, or one in a README example, is flagged.
+  - A grep error (exit 2) falls through to "purity OK".
+- Final: minor (deferred): test polish:
+  - a per-test `TIMEOUT 60` in `gtest_discover_tests`;
+  - a `PrintTo` for `PanicAction`, so failures read as names, not bytes;
+  - on a single CPU, the stress test barely interleaves (informational: CI runners have several cores).
+- Final: minor (deferred): `lib_native/README.md` should note that lib names are global ESP-IDF component names (`EXTRA_COMPONENT_DIRS` outranks IDF's own; keep the `AstrOs` prefix), and that `main` naming `REQUIRES` someday would have to list them.
+- Final: minor (deferred): a moved checkout fails configure ("CMakeCache.txt directory is different"). The log is printed; a hint to `rm -rf build-native` would help.
+- Final: Ruling, on the reviewer's declined-to-judge list, each standing for T-007:
+  - `./idf.sh build`: run by the executor before the fixes, which touch only `test/`, scripts and docs (not part of the firmware build).
+  - `PLAN.md` waits for the done commit.
+  - The four GitHub checks: on the PR.
+  - 32-bit type emulation: out of scope; documented instead.
+  - `ubuntu-latest`: consistent with the other jobs.
+  - No QA plan: no on-device change.
+  - `GTest::gtest_main` instead of the design's `test_main.cpp`: the task supersedes the design.
+  - `Cancel` under threads: covered single-threaded.
+  - Coverage, PlatformIO, the container: out of scope.
+
+  Cost if wrong: each is recorded where its owner sees it.

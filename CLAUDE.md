@@ -104,7 +104,7 @@ There is no linter beyond clang-format; rely on compiler warnings.
 **Native unit tests (T-007):** pure logic lives in `lib_native/` and is unit-tested on the host with googletest, like AstrOs.ESP's (Jeff, 2026-12-07: "native tests in this project where possible").
 
 - `scripts/native-tests.sh` builds `test/` (a plain CMake project) into `build-native/` (gitignored) and runs it with ctest. It works from any directory. The first run downloads googletest, pinned by URL and SHA-256 in `test/CMakeLists.txt`.
-- **Toolchain:** the host's g++ and cmake. cmake is `$CMAKE`, else on `PATH`, else `~/.platformio/packages/tool-cmake/bin/cmake`. The native build compiles C++ as `gnu++2b`, like the firmware, with `-Wall -Wextra -Werror`.
+- **Toolchain:** the host's g++ and cmake 3.24 or later. cmake is `$CMAKE`, else on `PATH`, else `~/.platformio/packages/tool-cmake/bin/cmake`. The native build compiles like the firmware (`gnu++2b`, `-fno-exceptions -fno-rtti`, unsigned `char`) plus `-Wall -Wextra -Werror`; `test/test_native/native_build_tests.cpp` pins the flags. Host types are still 64-bit where the target's `long`, `size_t` and pointers are 4 bytes: use fixed-width types.
 - **PURE** means standard C++ only. `scripts/check-native-purity.sh` fails on any include of `freertos/`, `esp_`, `driver/`, `nvs_`, `sdmmc_`, `lvgl` or `cJSON` under `lib_native/`.
 - **Adding a PURE lib:** `lib_native/<Lib>/` with `include/`, optional `src/`, and a `CMakeLists.txt` calling `idf_component_register(...)` (the root `CMakeLists.txt` adds `lib_native/` to `EXTRA_COMPONENT_DIRS`). Its tests go in `test/test_native/<lib>_tests.cpp`. Details: `lib_native/README.md`.
 

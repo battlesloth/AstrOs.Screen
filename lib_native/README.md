@@ -17,6 +17,8 @@ No file here includes a header matching:
 
 That's AstrOs.ESP's list, plus LVGL and cJSON, which the host build doesn't have. `scripts/check-native-purity.sh` enforces it, in CI and locally.
 
+The native build compiles like the firmware: `gnu++2b`, no exceptions, no RTTI, unsigned `char` (`test/test_native/native_build_tests.cpp` pins them). It can't match the target's 4-byte `long`, `size_t` and pointers, so use fixed-width types (`uint32_t` …) where width matters.
+
 Pure code still uses the standard library freely (`<atomic>`, `<string>`, `<cstdint>` …). Logging, locks, queues and timers stay with the caller in `main/`. Return a value that says what happened and let the caller log it.
 
 ## Adding a PURE lib

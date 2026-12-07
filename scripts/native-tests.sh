@@ -5,7 +5,8 @@
 #
 #   scripts/native-tests.sh
 #
-# Needs a host g++ and cmake: $CMAKE, else cmake on PATH, else PlatformIO's copy (ctest from the same directory).
+# Needs a host g++ and cmake 3.24 or later: $CMAKE, else cmake on PATH, else PlatformIO's copy (ctest from the same
+# directory).
 # Builds into build-native/ at the repo root (gitignored). The first run downloads googletest (test/CMakeLists.txt).
 
 set -euo pipefail
@@ -17,7 +18,7 @@ elif command -v cmake > /dev/null; then
 elif [ -x "$HOME/.platformio/packages/tool-cmake/bin/cmake" ]; then
     cmake=$HOME/.platformio/packages/tool-cmake/bin/cmake
 else
-    echo "native-tests: cmake not found; install cmake (apt install cmake, or pip install cmake) or set CMAKE" >&2
+    echo "native-tests: cmake 3.24+ not found; pip install cmake (or apt on Ubuntu 24.04+), or set CMAKE" >&2
     exit 2
 fi
 ctest=$(dirname "$cmake")/ctest
