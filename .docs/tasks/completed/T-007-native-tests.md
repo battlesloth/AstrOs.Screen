@@ -74,7 +74,7 @@ Jeff, 2026-12-07: "we should have native tests in this project where possible", 
 - [x] clang-format 18.1.8 is clean on every new and changed C/C++ file (`scripts/check-format.sh origin/develop HEAD`).
 - [x] On the PR, `Native unit tests` runs green alongside the other three checks.
 - [x] CLAUDE.md, README (if applicable) and `PLAN.md` updated as in Task step 6.
-- [ ] Post-merge (Jeff): the `Native unit tests` branch-protection rule exists on `main`, `develop` and `release/*`. (Not yet on 2026-12-07: all three rules still list three checks.)
+- [x] Post-merge (Jeff): the `Native unit tests` branch-protection rule exists on `main`, `develop` and `release/*`. (Added 2026-12-07 at Jeff's request, through the GraphQL API. Each rule now requires four checks, all from `github-actions`; a before-and-after read showed no other setting changed.)
 
 ## Out of scope
 
@@ -106,7 +106,7 @@ Jeff, 2026-12-07: "we should have native tests in this project where possible", 
 - [x] Final review (fresh reviewer, Opus) and its fixes
 - [x] QA: `.docs/qa/pr-validation.md` covers the native tests (new cases 11–17; case 4 now lists four checks). Each expected result was checked against real output. `.docs/qa/README.md` names the native tests
 - [x] On GitHub: PR #5's four checks green on `f2e6f83`; merged as `313d281`
-- [ ] Jeff: the `Native unit tests` branch-protection rule (`main`, `develop`, `release/*`)
+- [x] The `Native unit tests` branch-protection rule (`main`, `develop`, `release/*`), added at Jeff's request
 - [x] Done (on `develop` after the merge, as for T-006): task file to `completed/`, `PLAN.md` checkbox, Backlog's "host test target" item closed, Status and Log
 
 **Rulings:**

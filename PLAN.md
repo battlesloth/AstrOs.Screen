@@ -6,7 +6,6 @@ Workflow rules: `CLAUDE.md` (Workflow section). Rationale and templates: `.docs/
 
 Active:  WiFi that recovers by itself (A): T-007 done; T-008–T-011 to go (§ WiFi that recovers by itself (A)). Release pipeline (C): T-001–T-003 done; T-004 held on purpose (Next)
 Now:     T-008 (reconnect rules in pure code), in its own session. Jeff:
-         - add `Native unit tests` to the branch-protection rules on `main`, `develop` and `release/*` (each still lists three checks);
          - rule on the purity-guard pattern (T-007's deferred minors) and on the checkout-path `sdkconfig` order (Backlog);
          - rule on the slot-drain suggestion (Backlog, "A dropped panic has no modal"), and delete `ci/T-003-github-check` on GitHub (the local copy is gone)
 Next:    T-009 → T-010 / T-011, then maybe B (UI speed). The first `develop` → `main` merge, which publishes `v1.0.0-RC.1` and closes T-004, waits until A lands (Jeff, 2026-12-05). Jeff also rules on the release guards (Backlog)
@@ -60,7 +59,7 @@ Spec: `.docs/specs/20261206-2129-wifi-reconnect-and-failure-messages-design.md` 
 4. **Boot re-saving the credentials,** which would reset `wifiProven` on every power-on: T-010 case 9 (a single `wifiProven stored`) and its code-read criterion.
 5. **A failed sync** (401, 500, timeout) **overwriting `scripts.json`:** T-011 `SyncSavesOnlyOn2xx` and case 16.
 
-- [x] **T-007**: Run native unit tests for pure firmware logic, like AstrOs.ESP (`.docs/tasks/completed/T-007-native-tests.md`). Done 2026-12-07: PR #5, merged as `313d281`. Jeff still adds the `Native unit tests` branch-protection rule
+- [x] **T-007**: Run native unit tests for pure firmware logic, like AstrOs.ESP (`.docs/tasks/completed/T-007-native-tests.md`). Done 2026-12-07: PR #5, merged as `313d281`. `Native unit tests` is a required check on `main`, `develop` and `release/*`
 - [ ] **T-008**: Decide WiFi reconnects in pure code, pinned by native tests (`.docs/tasks/T-008-reconnect-rules.md`)
 - [ ] **T-009**: Retry WiFi forever from a controller task that owns the WiFi state (`.docs/tasks/T-009-wifi-controller-task.md`)
 - [ ] **T-010**: Stop on a wrong WiFi password, remembering which passwords have worked (`.docs/tasks/T-010-wifi-proven-key.md`)
@@ -181,6 +180,7 @@ Spec: `.docs/specs/20261205-1908-panic-stop-and-clear-design.md` (approved 2026-
     Minors in the task file
   - QA: `.docs/qa/pr-validation.md` cases 11–17. The review had set the plan aside; corrected after the PR opened
   - Found: `sdkconfig`'s menu order depends on the checkout path (Backlog; CLAUDE.md corrected)
+  - Branch protection: `Native unit tests` is required on `main`, `develop` and `release/*`, four checks each (added at Jeff's request)
 
 - 2026-12-07: Project A designed with Jeff and split into T-007–T-011, no code change (§ WiFi that recovers by itself (A))
   - Jeff's rulings:
