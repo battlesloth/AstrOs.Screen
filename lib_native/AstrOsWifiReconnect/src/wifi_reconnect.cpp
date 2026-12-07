@@ -2,9 +2,10 @@
 
 #include <iterator>
 
-bool IsPasswordRefusal(uint8_t)
+bool IsPasswordRefusal(uint8_t reason)
 {
-    return false;
+    return reason == WifiReason::FourWayHandshakeTimeout || reason == WifiReason::AuthFail ||
+           reason == WifiReason::HandshakeTimeout;
 }
 
 // Runs one rule and sets stateChanged from State() before and after it, so no rule can forget to.
@@ -82,6 +83,17 @@ WifiAction WifiReconnect::Failed()
     return BeginWait();
 }
 
+// An unproven password refused twice: stop until the next Start.
+WifiAction WifiReconnect::Stopped()
+{
+    phase_ = Phase::Off;
+    state_ = WifiLinkState::Off;
+    timerToken_ = 0;
+    WifiAction action;
+    action.passwordRefused = true;
+    return action;
+}
+
 // Our own disconnect is done (its event came, or there was nothing to disconnect): what it was for.
 WifiAction WifiReconnect::Disconnected()
 {
@@ -96,12 +108,14 @@ WifiAction WifiReconnect::Disconnected()
     }
 }
 
-WifiAction WifiReconnect::Start(bool)
+WifiAction WifiReconnect::Start(bool proven)
 {
     return Reported(
         [&]
         {
+            proven_ = proven;
             failures_ = 0;
+            refusals_ = 0;
             switch (phase_)
             {
             case Phase::Attempting:
@@ -178,7 +192,7 @@ WifiAction WifiReconnect::OnScanDone()
         });
 }
 
-WifiAction WifiReconnect::OnDisconnected(uint8_t)
+WifiAction WifiReconnect::OnDisconnected(uint8_t reason)
 {
     return Reported(
         [&]
@@ -186,6 +200,10 @@ WifiAction WifiReconnect::OnDisconnected(uint8_t)
             switch (phase_)
             {
             case Phase::Attempting:
+                if (!proven_ && IsPasswordRefusal(reason) && ++refusals_ >= kRefusalsToStop)
+                {
+                    return Stopped();
+                }
                 return Failed();
             case Phase::Connected: // a drop: failure 1
                 failures_ = 0;
@@ -218,7 +236,14 @@ WifiAction WifiReconnect::OnGotIp()
             state_ = WifiLinkState::Connected;
             timerToken_ = 0;
             failures_ = 0;
-            return WifiAction{};
+            refusals_ = 0;
+            WifiAction action;
+            if (!proven_) // the first join: the password works
+            {
+                proven_ = true;
+                action.markProven = true;
+            }
+            return action;
         });
 }
 

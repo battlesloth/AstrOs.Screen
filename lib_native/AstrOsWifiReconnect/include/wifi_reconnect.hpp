@@ -98,6 +98,7 @@ private:
     WifiAction BeginDisconnect(AfterDisconnect then);
     WifiAction BeginScan(ScanThen then);
     WifiAction Failed();
+    WifiAction Stopped();
     WifiAction Disconnected();
 
     Phase phase_ = Phase::Off;
@@ -107,6 +108,8 @@ private:
     uint32_t timerToken_ = 0; // the pending timer's token; 0: none pending
     uint32_t lastToken_ = 0;
     uint8_t failures_ = 0; // since the last join, start or scan
+    uint8_t refusals_ = 0; // since the last start, with no join between
+    bool proven_ = false;  // this password has joined before (wifiProven)
 };
 
 #endif

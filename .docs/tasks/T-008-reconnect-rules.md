@@ -168,7 +168,7 @@ public:
 - [x] Slice 2: Connect presses, failed disconnect call: 4 of 5 RED, then GREEN (`ConnectPressWhileWaiting` passes on arrival; mutant-checked below)
 - [x] Slice 3: lost IP, stray events: 1 of 4 RED, then GREEN (the three "ignored" tests pass on arrival; mutant-checked below)
 - [x] Slice 4: scan, and changes during a scan: 11 of 11 RED, then GREEN
-- [ ] Slice 5: the password rule
+- [x] Slice 5: the password rule: 6 of 8 RED, then GREEN (`ProvenJoinDoesNotMarkProven` and `ProvenNeverStops` pass on arrival; mutant-checked below)
 - [ ] Mutants for the tests that pass on arrival
 - [ ] Lib README (carry-out rules), `lib_native/README.md` row, CLAUDE.md, `pr-validation.md` counts
 - [ ] `./idf.sh build` and `git status --porcelain`; clang-format; final review

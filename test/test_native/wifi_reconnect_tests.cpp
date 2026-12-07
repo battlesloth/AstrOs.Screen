@@ -403,3 +403,133 @@ TEST(WifiReconnect, ScanRequestDuringOurDisconnectScansThenConnects)
     EXPECT_EQ(r.OnDisconnected(kAssocLeave).step, WifiStep::Scan);
     EXPECT_EQ(r.OnScanDone().step, WifiStep::Connect);
 }
+
+TEST(WifiReconnect, PasswordReasons)
+{
+    for (uint8_t reason : {WifiReason::FourWayHandshakeTimeout, WifiReason::AuthFail, WifiReason::HandshakeTimeout})
+    {
+        EXPECT_TRUE(IsPasswordRefusal(reason)) << int(reason);
+    }
+    for (uint8_t reason : {uint8_t{2}, kAssocLeave, WifiReason::BeaconTimeout, WifiReason::NoApFound,
+                           WifiReason::NoApFoundWithCompatibleSecurity, WifiReason::NoApFoundInAuthmodeThreshold,
+                           WifiReason::NoApFoundInRssiThreshold})
+    {
+        EXPECT_FALSE(IsPasswordRefusal(reason)) << int(reason);
+    }
+}
+
+TEST(WifiReconnect, UnprovenStopsAfterTwoRefusals)
+{
+    WifiReconnect r;
+    r.Start(false);
+    WifiAction wait = r.OnDisconnected(WifiReason::FourWayHandshakeTimeout);
+    EXPECT_EQ(wait.step, WifiStep::Wait);
+    EXPECT_EQ(wait.timerMs, 1000u);
+    EXPECT_FALSE(wait.passwordRefused);
+    r.OnTimer(wait.timerToken);
+    WifiAction a = r.OnDisconnected(WifiReason::HandshakeTimeout);
+    EXPECT_EQ(a.step, WifiStep::None);
+    EXPECT_TRUE(a.passwordRefused);
+    EXPECT_TRUE(a.stateChanged);
+    EXPECT_EQ(r.State(), WifiLinkState::Off);
+}
+
+TEST(WifiReconnect, NotFoundNeitherCountsNorResets)
+{
+    WifiReconnect r;
+    r.Start(false);
+    WifiAction a = r.OnDisconnected(WifiReason::FourWayHandshakeTimeout);
+    r.OnTimer(a.timerToken);
+    a = r.OnDisconnected(WifiReason::NoApFound);
+    EXPECT_EQ(a.step, WifiStep::Wait);
+    EXPECT_FALSE(a.passwordRefused);
+    r.OnTimer(a.timerToken);
+    a = r.OnDisconnected(WifiReason::AuthFail);
+    EXPECT_EQ(a.step, WifiStep::None);
+    EXPECT_TRUE(a.passwordRefused);
+    EXPECT_EQ(r.State(), WifiLinkState::Off);
+}
+
+TEST(WifiReconnect, UnprovenJoinMarksProven)
+{
+    WifiReconnect r;
+    r.Start(false);
+    EXPECT_TRUE(r.OnGotIp().markProven);
+    WifiAction a = r.OnDisconnected(WifiReason::BeaconTimeout);
+    for (int i = 0; i < 5; i++)
+    {
+        ASSERT_EQ(a.step, WifiStep::Wait) << "refusal " << i;
+        r.OnTimer(a.timerToken);
+        a = r.OnDisconnected(WifiReason::FourWayHandshakeTimeout);
+        EXPECT_FALSE(a.passwordRefused) << "refusal " << i + 1;
+        EXPECT_NE(r.State(), WifiLinkState::Off) << "refusal " << i + 1;
+    }
+    r.OnTimer(a.timerToken);
+    EXPECT_FALSE(r.OnGotIp().markProven); // once
+}
+
+TEST(WifiReconnect, ProvenJoinDoesNotMarkProven)
+{
+    WifiReconnect r;
+    r.Start(true);
+    EXPECT_FALSE(r.OnGotIp().markProven);
+}
+
+TEST(WifiReconnect, NewStartResetsRefusals)
+{
+    WifiReconnect r;
+    r.Start(false);
+    ASSERT_EQ(r.OnDisconnected(WifiReason::AuthFail).step, WifiStep::Wait); // refusal 1
+    ASSERT_EQ(r.Start(false).step, WifiStep::Connect);
+    WifiAction a = r.OnDisconnected(WifiReason::AuthFail); // refusal 1 again
+    EXPECT_EQ(a.step, WifiStep::Wait);
+    EXPECT_EQ(r.State(), WifiLinkState::Connecting);
+    r.OnTimer(a.timerToken);
+    WifiAction b = r.OnDisconnected(WifiReason::AuthFail);
+    EXPECT_TRUE(b.passwordRefused);
+    EXPECT_EQ(r.State(), WifiLinkState::Off);
+}
+
+TEST(WifiReconnect, StoppedStaysOffUntilStart)
+{
+    WifiReconnect r;
+    WifiAction connect = r.Start(false);
+    WifiAction wait = r.OnDisconnected(WifiReason::AuthFail);
+    WifiAction retry = r.OnTimer(wait.timerToken);
+    ASSERT_TRUE(r.OnDisconnected(WifiReason::AuthFail).passwordRefused);
+    for (uint32_t token : {connect.timerToken, wait.timerToken, retry.timerToken, 0u, 12345u})
+    {
+        EXPECT_EQ(r.OnTimer(token).step, WifiStep::None) << "token " << token;
+    }
+    EXPECT_EQ(r.OnDisconnected(WifiReason::NoApFound).step, WifiStep::None);
+    EXPECT_EQ(r.OnLostIp().step, WifiStep::None);
+    EXPECT_EQ(r.OnGotIp().step, WifiStep::None);
+    EXPECT_EQ(r.OnConnectCallFailed().step, WifiStep::None);
+    EXPECT_EQ(r.OnDisconnectCallFailed().step, WifiStep::None);
+    EXPECT_EQ(r.OnScanDone().step, WifiStep::None);
+    EXPECT_EQ(r.State(), WifiLinkState::Off);
+    WifiAction a = r.Start(false);
+    EXPECT_EQ(a.step, WifiStep::Connect);
+    EXPECT_TRUE(a.stateChanged);
+}
+
+// The other thing the bench can't show: a proven network never reaches Off by itself.
+TEST(WifiReconnect, ProvenNeverStops)
+{
+    WifiReconnect r;
+    r.Start(true);
+    const uint8_t reasons[] = {WifiReason::FourWayHandshakeTimeout, WifiReason::NoApFound,     WifiReason::AuthFail,
+                               WifiReason::HandshakeTimeout,        WifiReason::BeaconTimeout, 2};
+    for (int i = 0; i < 1000; i++)
+    {
+        WifiAction wait = r.OnDisconnected(reasons[i % 6]);
+        ASSERT_EQ(wait.step, WifiStep::Wait) << "failure " << i + 1;
+        ASSERT_FALSE(wait.passwordRefused) << "failure " << i + 1;
+        if (i >= 4)
+        {
+            ASSERT_EQ(wait.timerMs, 10000u) << "failure " << i + 1;
+        }
+        ASSERT_EQ(r.OnTimer(wait.timerToken).step, WifiStep::Connect) << "failure " << i + 1;
+        ASSERT_NE(r.State(), WifiLinkState::Off) << "failure " << i + 1;
+    }
+}
