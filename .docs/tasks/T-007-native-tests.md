@@ -95,4 +95,30 @@ Jeff, 2026-12-07: "we should have native tests in this project where possible", 
 
 <!-- Added when work STARTS, not at authoring time. Check off + commit as work proceeds. -->
 
-- [ ]
+- [x] Branch `feature/T-007-native-tests` off `develop` at `4231e2a`
+- [x] Tests and native build first (`test/test_native/panic_slot_tests.cpp`, `test/CMakeLists.txt`, `scripts/native-tests.sh`): the first run fails, `panic_slot.hpp: No such file or directory`
+- [x] `PanicSlot` moved (`git mv`, unchanged) into `lib_native/AstrOsPanicSlot/`, with its component `CMakeLists.txt`; `main.cpp` includes `<panic_slot.hpp>`; the root `CMakeLists.txt` sets `EXTRA_COMPONENT_DIRS`: 6/6 pass
+- [x] Mutants: each fails the tests named in the acceptance criteria, plus two more (see Results); the header is restored byte for byte
+- [x] `scripts/check-native-purity.sh`, checked against two planted includes
+- [x] CI job `native-tests` (`name: Native unit tests`)
+- [x] `./idf.sh build`, `git status --porcelain`, app size; clang-format; the build-script unittests
+- [x] Docs: `lib_native/README.md`, CLAUDE.md, README
+- [ ] Final review (fresh reviewer) and its fixes
+- [ ] On GitHub: the PR's four checks; then Jeff adds the `Native unit tests` branch-protection rule
+- [ ] Done (on `develop` after the merge, as for T-006): task file to `completed/`, `PLAN.md` checkbox, Backlog's "host test target" item closed, Status and Log
+
+**Rulings:**
+- cmake comes from `$CMAKE`, else `PATH`, else PlatformIO's `~/.platformio/packages/tool-cmake/bin/cmake` (ctest beside it). Jeff's host has g++ 13.3 but no cmake, and `check-format.sh` already falls back to PlatformIO's clang-format the same way. Cost if wrong: someone without either gets a clear `cmake not found` message.
+- googletest is v1.17.0, from the release asset `googletest-1.17.0.tar.gz` (SHA-256 `65fab701…f10b27c`) rather than the tag archive, whose bytes GitHub doesn't promise to keep stable. Cost if wrong: a version bump.
+- `PLAN.md` changes wait for the done commit on `develop` after the merge, as T-006's did, so the branch doesn't conflict with doc commits on `develop`. Cost if wrong: none.
+
+**Results:**
+- Native: `scripts/native-tests.sh`, 6/6 in suite `PanicSlot`, 0.06 s. The same result from `main/`.
+- Mutants (each run, then the header restored; the rename stays byte for byte):
+  - `Request` always returns true: `SecondTapDoesNotAskForWakeUp` and `TwoThreadsNeverQueueTwoWakeUps` fail.
+  - `Take` doesn't empty (`load` instead of `exchange`): `TakeEmptiesTheSlot` and `TwoThreadsNeverQueueTwoWakeUps` fail.
+  - `Cancel` does nothing: `CancelEmptiesTheSlot` fails.
+  - The first tap sticks (`compare_exchange_strong`): `LastTapWins` fails.
+- Purity: `lib_native purity OK`. A planted `#include <esp_log.h>` exits 1, naming `panic_slot.hpp:5`; so does `#include "freertos/FreeRTOS.h"`.
+- `./idf.sh build` passes. ESP-IDF lists `AstrOsPanicSlot` as a component, and `build/main.bin` is 1,778,080 bytes, the same as the last `develop` build. `git status --porcelain` shows only this task's files (no `sdkconfig` or `dependencies.lock`).
+- clang-format 18.1.8 clean. Build-script unittests: 43 OK.

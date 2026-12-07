@@ -13,12 +13,12 @@ AstrOs.Screen is ESP-IDF firmware for a portable touch-screen remote for AstrOs,
 - **`main` is reserved for release-candidate cuts.** Direct commits to `main` are forbidden: they bypass the RC build pipeline that fires on `push: branches: [main]` and would pollute the RC stream. Always integrate through PR.
 - **`release/rel_X.Y` branches** are cut from `main` when a version is ready to ship. Bug fixes for a released line target the relevant `release/rel_*` branch; forward-port vs backport is decided case by case.
 - **Branch protection (GitHub, same settings as AstrOs.ESP):** `main`, `develop` and `release/*` each need a PR with:
-  - the three PR validation checks passing from GitHub Actions, on a branch up to date with its target;
+  - the four PR validation checks passing from GitHub Actions, on a branch up to date with its target;
   - one approval, which a later push cancels;
   - every review conversation resolved.
 
   Force pushes and branch deletion are blocked. Admins are exempt, which is how Jeff merges his own PRs and pushes doc-only commits straight to `develop`. Merged PR branches are deleted automatically; protected branches never are. Tags aren't covered, so the RC and release workflows push their tags unhindered.
-- **The required checks are matched by job `name:`**: `Build (ESP-IDF v5.2.2 container)`, `clang-format (changed files)`, `Build-script unit tests`. Renaming, adding or removing a job in `pr-validation.yml` means updating all three rules (Settings → Branches) in step. Otherwise PRs wait forever for a check that never reports.
+- **The required checks are matched by job `name:`**: `Build (ESP-IDF v5.2.2 container)`, `clang-format (changed files)`, `Build-script unit tests`, `Native unit tests` (T-007). Renaming, adding or removing a job in `pr-validation.yml` means updating all four rules (Settings → Branches) in step. Otherwise PRs wait forever for a check that never reports.
 - **When using Claude Code to commit on this repo:** always confirm `git branch --show-current` is not `main` before committing. If it is, stop and switch to `develop` (or a feature branch) first.
 - The agent never pushes and never merges. Jeff pushes (VS Code) and merges.
 
@@ -92,13 +92,21 @@ Configuration:
 - `.clang-format` (clang-format **18.1.8**) covers everything except `main/ui/`, `.squareline/` (SquareLine output) and `components/` (vendor drivers).
 - **The hook:** activate it once per clone with `git config core.hooksPath .githooks`. It formats staged C/C++ files and re-stages them. A file that is only partly staged is left alone and named, so unstaged hunks never slip into the commit.
 - **Checking by hand:** `scripts/check-format.sh origin/develop HEAD` checks what you changed. clang-format is `$CLANG_FORMAT`, else on `PATH`, else `~/.platformio/penv/bin/clang-format`; `pip install 'clang-format==18.1.8'` gets it.
-- **`.github/workflows/pr-validation.yml`** runs on PRs to `develop`, `main` and `release/rel_*`, with three jobs. Branch protection requires each one by name (§ Branching and merge workflow).
+- **`.github/workflows/pr-validation.yml`** runs on PRs to `develop`, `main` and `release/rel_*`, with four jobs. Branch protection requires each one by name (§ Branching and merge workflow).
   - `build`: `./idf.sh build` with docker.
   - `format`: `check-format.sh` from the PR's merge base.
   - `script-tests`: the `scripts/` unittests on Python 3.10.
+  - `native-tests`: `check-native-purity.sh`, then `native-tests.sh` (§ Native unit tests).
 - **`git blame`:** the one-time formatting baseline is listed in `.git-blame-ignore-revs`. GitHub skips it automatically; locally, run `git config blame.ignoreRevsFile .git-blame-ignore-revs`.
 
 There is no linter beyond clang-format; rely on compiler warnings.
+
+**Native unit tests (T-007):** pure logic lives in `lib_native/` and is unit-tested on the host with googletest, like AstrOs.ESP's (Jeff, 2026-12-07: "native tests in this project where possible").
+
+- `scripts/native-tests.sh` builds `test/` (a plain CMake project) into `build-native/` (gitignored) and runs it with ctest. It works from any directory. The first run downloads googletest, pinned by URL and SHA-256 in `test/CMakeLists.txt`.
+- **Toolchain:** the host's g++ and cmake. cmake is `$CMAKE`, else on `PATH`, else `~/.platformio/packages/tool-cmake/bin/cmake`. The native build compiles C++ as `gnu++2b`, like the firmware, with `-Wall -Wextra -Werror`.
+- **PURE** means standard C++ only. `scripts/check-native-purity.sh` fails on any include of `freertos/`, `esp_`, `driver/`, `nvs_`, `sdmmc_`, `lvgl` or `cJSON` under `lib_native/`.
+- **Adding a PURE lib:** `lib_native/<Lib>/` with `include/`, optional `src/`, and a `CMakeLists.txt` calling `idf_component_register(...)` (the root `CMakeLists.txt` adds `lib_native/` to `EXTRA_COMPONENT_DIRS`). Its tests go in `test/test_native/<lib>_tests.cpp`. Details: `lib_native/README.md`.
 
 ## Architecture
 
@@ -127,10 +135,10 @@ UI event handlers (`onScript1`…`onScript9`, `onPanicStop`, `onBack` / `onForwa
 | `storage/` | `AstrOsStorageManager storageManager`: NVS (`nvs_manager.c`: `svc_config_t` SSID/password, API key, host, use-gateway) and the SD card at `/sdcard` over SPI (`scripts.json`). |
 | `scripts/` | `AstrosScript script`: pages of nine `{name, command}` buttons parsed from the sync JSON; page navigation. |
 | `messaging/` | Queue message types: `astros_ui_message_t`, `astros_wifi_message_t`. |
-| `utility/` | `logError`, string helpers, `PanicSlot` (the Panic button's pending action). |
+| `utility/` | `logError`, string helpers. |
 | `ui/` | **Generated by SquareLine Studio.** Don't hand-edit (see below). |
 
-`components/WZ8048C050` is the 5" display + GT911 touch driver in use. `components/WZ8048C070` (7") exists but isn't built, because `main.cpp` includes the C050 driver directly. The root `CMakeLists.txt` force-includes `main/lvgl_macros.h` into every file (LVGL custom macros for ESP-IDF).
+`lib_native/` holds the PURE libraries that the native tests cover (`AstrOsPanicSlot`: `PanicSlot`, the Panic button's pending action). `components/WZ8048C050` is the 5" display + GT911 touch driver in use. `components/WZ8048C070` (7") exists but isn't built, because `main.cpp` includes the C050 driver directly. The root `CMakeLists.txt` force-includes `main/lvgl_macros.h` into every file (LVGL custom macros for ESP-IDF).
 
 ### Rules that keep it working
 
@@ -163,7 +171,7 @@ The UI is designed in SquareLine Studio: open `.squareline/AstrOsScreen.spj` and
 
 ## Things that are *not* in the repo (yet)
 
-- The only tests are the build scripts' unittests, which PR validation also runs: `python3 -m unittest discover -s scripts -p 'test_*.py'` (host Python; no container needed).
+- The only tests are the native unit tests (`scripts/native-tests.sh`, § Native unit tests) and the build scripts' unittests (`python3 -m unittest discover -s scripts -p 'test_*.py'`; host Python, no container). PR validation runs both.
 - No Cursor / Copilot rules. No submodules.
 
 ## Workflow (MANDATORY)
@@ -212,7 +220,7 @@ Use the following skills and subagents as part of the development workflow:
 - **Brainstorming** (`superpowers:brainstorming`): Always brainstorm before building new features. It's also the vehicle for seam-discovery sessions that decompose project-tier work into tasks.
 - **Write Plan** (`superpowers:writing-plans`): Use when authoring project-tier task sets. The output lands as task files in `.docs/tasks/` (template: `.docs/templates/task.md`) plus a `PLAN.md` section, not standalone plan documents.
 - **Execute Plan** (`superpowers:executing-plans`): Use to execute written implementation plans with review checkpoints.
-- **TDD** (`superpowers:test-driven-development`): Applies to code that can be tested off-device, today the build scripts under `scripts/`. When new logic *could* be pure (no ESP-IDF, FreeRTOS, or LVGL), default to writing it that way so a host test can cover it. For code that touches FreeRTOS, drivers, LVGL, or hardware, use QA plans.
+- **TDD** (`superpowers:test-driven-development`): Applies to code that can be tested off-device: the PURE libs in `lib_native/` (native tests, `test/test_native/`) and the build scripts under `scripts/`. When new logic *could* be pure (no ESP-IDF, FreeRTOS, LVGL or cJSON), write it in `lib_native/` with native tests first (Jeff, 2026-12-07). For code that touches FreeRTOS, drivers, LVGL, or hardware, use QA plans.
 - **Feature Dev** (`feature-dev:feature-dev`): Use for guided feature development with codebase understanding and architecture focus.
 - **Debugging** (`superpowers:systematic-debugging`): Use systematic debugging for any bug, test failure, or unexpected behavior before proposing fixes.
 - **Verification** (`superpowers:verification-before-completion`): Always verify before claiming work is done or creating a PR. Run the checks and confirm output: evidence before assertions.

@@ -85,3 +85,21 @@ jobs:
 
       - name: Run unittests
         run: python3 -m unittest discover -s scripts -p 'test_*.py' -v
+
+  native-tests:
+    name: Native unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      # lib_native/ is PURE: no ESP-IDF, FreeRTOS, driver, LVGL or cJSON headers (lib_native/README.md).
+      - name: Check lib_native purity
+        run: scripts/check-native-purity.sh
+
+      # The runner's g++ and cmake; googletest is fetched pinned by URL and SHA-256 (test/CMakeLists.txt).
+      - name: Build and run the native tests
+        run: |
+          cmake --version | head -1
+          g++ --version | head -1
+          scripts/native-tests.sh

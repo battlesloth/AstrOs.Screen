@@ -57,6 +57,8 @@ The firmware builds with ESP-IDF v5.2.2 inside a container, so the only thing to
 
 The serial port can also be set with `ESPPORT`. `./idf.sh menuconfig` changes the configuration.
 
+The native unit tests (pure logic in `lib_native/`, googletest) run on the host with `scripts/native-tests.sh`; they need g++ and cmake.
+
 You can still build with the Visual Studio Code ESP-IDF extension (ESP-IDF v5.2.2): open the folder, put the screen into bootloader mode, and press "ESP-IDF Build, Flash and Monitor". Set `PYTHONHASHSEED=0` in its environment, or it may reorder `sdkconfig`.
 
 ## Important notes

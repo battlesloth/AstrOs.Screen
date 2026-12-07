@@ -13,3 +13,6 @@ __pycache__/
 
 # Release artifacts from scripts/package.sh
 artifacts/
+
+# Native unit tests (scripts/native-tests.sh)
+build-native/
