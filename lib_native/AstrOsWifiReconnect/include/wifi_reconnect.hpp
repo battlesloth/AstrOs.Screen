@@ -77,6 +77,7 @@ private:
     };
     enum class AfterDisconnect : uint8_t
     {
+        Connect,   // a Connect press (Start)
         RetryWait, // the wait for failures_ (the attempt limit counted one)
     };
 
@@ -86,6 +87,7 @@ private:
     WifiAction BeginWait();
     WifiAction BeginDisconnect(AfterDisconnect then);
     WifiAction Failed();
+    WifiAction Disconnected();
 
     Phase phase_ = Phase::Off;
     AfterDisconnect afterDisconnect_ = AfterDisconnect::RetryWait;

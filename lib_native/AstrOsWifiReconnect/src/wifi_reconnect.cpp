@@ -72,13 +72,35 @@ WifiAction WifiReconnect::Failed()
     return BeginWait();
 }
 
+// Our own disconnect is done (its event came, or there was nothing to disconnect): what it was for.
+WifiAction WifiReconnect::Disconnected()
+{
+    switch (afterDisconnect_)
+    {
+    case AfterDisconnect::Connect:
+        return BeginConnect();
+    default:
+        return BeginWait();
+    }
+}
+
 WifiAction WifiReconnect::Start(bool)
 {
     return Reported(
         [&]
         {
             failures_ = 0;
-            return BeginConnect();
+            switch (phase_)
+            {
+            case Phase::Attempting:
+            case Phase::Connected:
+                return BeginDisconnect(AfterDisconnect::Connect);
+            case Phase::Disconnecting:
+                afterDisconnect_ = AfterDisconnect::Connect;
+                return WifiAction{};
+            default: // Off, Waiting: at once (a wait's token goes stale)
+                return BeginConnect();
+            }
         });
 }
 
@@ -104,8 +126,8 @@ WifiAction WifiReconnect::OnDisconnected(uint8_t)
             case Phase::Connected: // a drop: failure 1
                 failures_ = 0;
                 return Failed();
-            case Phase::Disconnecting: // expected: ours
-                return BeginWait();
+            case Phase::Disconnecting: // expected: ours, so neither a failure nor a refusal
+                return Disconnected();
             default:
                 return WifiAction{};
             }
@@ -164,7 +186,7 @@ WifiAction WifiReconnect::OnConnectCallFailed()
 
 WifiAction WifiReconnect::OnDisconnectCallFailed()
 {
-    return {};
+    return Reported([&] { return phase_ == Phase::Disconnecting ? Disconnected() : WifiAction{}; });
 }
 
 WifiLinkState WifiReconnect::State() const

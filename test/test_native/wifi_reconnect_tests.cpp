@@ -163,3 +163,64 @@ TEST(WifiReconnect, StaleTimerIsIgnored)
     EXPECT_EQ(r.OnTimer(retry.timerToken).step, WifiStep::None);
     EXPECT_EQ(r.State(), WifiLinkState::Connected);
 }
+
+TEST(WifiReconnect, ConnectPressWhileConnected)
+{
+    WifiReconnect r = Joined();
+    WifiAction a = r.Start(false);
+    EXPECT_EQ(a.step, WifiStep::Disconnect);
+    EXPECT_TRUE(a.stateChanged);
+    EXPECT_EQ(r.State(), WifiLinkState::Connecting);
+    WifiAction b = r.OnDisconnected(kAssocLeave);
+    EXPECT_EQ(b.step, WifiStep::Connect);
+    EXPECT_EQ(b.timerMs, 30000u);
+}
+
+TEST(WifiReconnect, ConnectPressDuringAttempt)
+{
+    WifiReconnect r;
+    r.Start(true);
+    EXPECT_EQ(r.Start(false).step, WifiStep::Disconnect);
+    EXPECT_EQ(r.OnDisconnected(kAssocLeave).step, WifiStep::Connect);
+}
+
+TEST(WifiReconnect, ConnectPressWhileWaiting)
+{
+    WifiReconnect r;
+    r.Start(true);
+    WifiAction wait;
+    for (int i = 0; i < 3; i++)
+    {
+        wait = r.OnDisconnected(WifiReason::NoApFound);
+        if (i < 2)
+        {
+            r.OnTimer(wait.timerToken);
+        }
+    }
+    ASSERT_EQ(wait.step, WifiStep::Wait);
+    WifiAction a = r.Start(false);
+    EXPECT_EQ(a.step, WifiStep::Connect);
+    EXPECT_EQ(a.timerMs, 30000u);
+    EXPECT_EQ(r.OnTimer(wait.timerToken).step, WifiStep::None);        // the dropped wait
+    EXPECT_EQ(r.OnDisconnected(WifiReason::NoApFound).timerMs, 1000u); // the press reset the waits
+}
+
+TEST(WifiReconnect, DisconnectCallFailedActsAsTheEvent)
+{
+    WifiReconnect r = Joined();
+    ASSERT_EQ(r.Start(true).step, WifiStep::Disconnect);
+    EXPECT_EQ(r.OnDisconnectCallFailed().step, WifiStep::Connect);
+}
+
+// Beyond the task's list: builder decisions T-009 relies on.
+
+TEST(WifiReconnect, ConnectPressWhileDisconnectingConnectsAfterTheEvent)
+{
+    WifiReconnect r;
+    WifiAction connect = r.Start(true);
+    ASSERT_EQ(r.OnTimer(connect.timerToken).step, WifiStep::Disconnect); // the attempt limit
+    EXPECT_EQ(r.Start(false).step, WifiStep::None);
+    WifiAction a = r.OnDisconnected(kAssocLeave);
+    EXPECT_EQ(a.step, WifiStep::Connect); // not the abandoned attempt's wait
+    EXPECT_EQ(a.timerMs, 30000u);
+}
