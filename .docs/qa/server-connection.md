@@ -34,7 +34,7 @@ The decisions themselves (waits, the 30 s abandon, guards, scans during attempts
 **Expected:**
 - Amber within a few seconds of the drop: `Disconnected, reason 200` (beacon timeout) or similar, `WiFi connecting`, `Retrying in 1000 ms`, then the cycle of case 1.
 - Green within about 15 s of the return, with no press.
-- **The panic-state polls pause while amber:** at most one `Panic state check failed` (main task) during the outage, from a check already in flight at the drop. After the rejoin, the polls resume (the button follows the Server's panic state again within 5 s).
+- **The panic-state polls pause while amber:** no `Panic state check failed` (the HTTP client) comes later than 2 s after `WiFi connecting` (the checks' timeout), until the rejoin. Before that line, one or two may appear: checks sent before the Screen noticed the drop, which a beacon timeout (`reason 200`) takes about 6 s to report, while the 5 s poll keeps running. After the rejoin, the polls resume (the button follows the Server's panic state again within 5 s).
 
 ### 3. Repeated short drops
 Pinned by T-008's native tests (`ShortDropsRejoinForever`, `ProvenNeverStops`). On the bench only if RF shielding is at hand.

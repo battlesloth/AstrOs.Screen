@@ -88,7 +88,7 @@ This task gives `WifiController` its own task and queue (the design's approach C
 - [ ] **Bench, case 7, scan while amber:** the list fills; it rejoins when the hotspot returns.
 - [ ] **Bench, case 8, ten-minute outage:** rejoins within about 15 s of the return, with no `Wifi Controller Task Stack HWM` warning, and the waits in the log settle at 10 s.
 - [ ] **Bench, case 9, proven across a reboot:** Connect, reboot with the hotspot off, amber and retrying, green when it returns.
-- [ ] The panic-state polls pause while amber and resume on rejoin. During case 2's outage, at most one `Panic state check failed` appears (a check already in flight at the drop).
+- [ ] The panic-state polls pause while amber and resume on rejoin. During case 2's outage, no `Panic state check failed` comes later than 2 s after the controller's `WiFi connecting` (the checks' timeout), until the rejoin. Before that line, one or two may appear: checks sent before the Screen noticed the drop, which a beacon timeout takes about 6 s to report. *(Amended 2026-12-07 after the final review, before the bench: "at most one during the outage" would fail a correct build about one run in five, since the 5 s poll can send twice in that window.)*
 - [ ] CLAUDE.md and `.docs/qa/server-connection.md` updated.
 
 ## Out of scope
@@ -115,6 +115,34 @@ This task gives `WifiController` its own task and queue (the design's approach C
 - [x] CLAUDE.md § Architecture; `.docs/qa/server-connection.md` (design § QA cases 1–4 and 6–9)
 - [ ] Bench (Jeff): cases 1, 2, 4, 6, 7, 8 and 9, and the panic-poll criterion, with drop, return and green times
 - [ ] Bench: the three ESP-IDF behaviors from T-008's review, recorded
-- [ ] Final review (fresh reviewer, Opus) and its fixes
+- [x] Final review (fresh reviewer, Opus) and its fixes
 - [ ] On GitHub: the PR's four checks green; merged
 - [ ] Done (on `develop` after the merge, as for T-007 and T-008): task file to `completed/`, `PLAN.md` checkbox, Status and Log
+
+**Rulings** (builder decisions the task leaves open; the final reviewer let each stand):
+- **The timer's token is set on the timer service.** `xTimerPendFunctionCall(vTimerSetTimerID)` is queued between `xTimerStop` and `xTimerChangePeriod`. ESP-IDF 5.2.2's timer service runs an expiry that's due before its queued commands. The stop takes the timer off the active list before the ID changes, so no expiry can post a token it wasn't started with. Cost if wrong: one more timer command per start.
+- **A got IP while `Connected` re-posts `WIFI_CONNECTED` only when its gateway changed,** so `httpClient` follows a DHCP change. Cost if wrong: one extra green repaint and panic check.
+- **`Scan()` posts `WIFI_SCAN_COMPLETED` itself when its command can't be queued,** so the spinner stops. Cost if wrong: none.
+- **A got IP the rules ignore is logged as a warning** (`Got IP outside an attempt: ignored`), for the bench. Cost: a log line.
+- **No new PURE lib for the carry-out bookkeeping** (scan guard, config once per command, chaining): the spec puts T-009's wiring on the bench, and extracting a port interface mid-task would be an architectural change. Cost if wrong: that bookkeeping is checked by the bench and review only. A Backlog candidate.
+- **The attempt's 30 s timer keeps running after a join,** as the carry-out rules say (stop only before a step); it fires and is ignored as stale. Cost: one `Timer N fired` line per join.
+- **`esp_wifi_set_config` failing counts as a failed connect call,** and the config stays pending for the next attempt. Cost if wrong: none; it retries.
+- **No `rssi` in the queue item:** the task file lists the fields, the spec mentions `rssi`. Cost: `rssi` absent from the failure log.
+
+**Results** (before the bench):
+- `./idf.sh build` passes, with no warnings from the controller (a full build in a second checkout shows none either). `main.bin` is 1,785,728 bytes (T-008: 1,778,080), 15% of the partition free. `git status` is clean afterwards. `App version: 1.0.0-dev.114`.
+- `scripts/native-tests.sh` 60/60; purity OK; `check-format.sh origin/develop HEAD` clean.
+- `portMAX_DELAY`: 15 in `main.cpp`, 0 in the controller.
+
+**Final review** (a fresh reviewer, on Opus; "with fixes", no Critical, no code defect). It checked the carry-out, the token handling and the scan guard against ESP-IDF 5.2.2's `timers.c` and the WiFi guide.
+- **Fixed (Important):** the panic-poll criterion. "At most one failure during the outage" would fail a correct build about one run in five: until the beacon timeout is reported (about 6 s) the 5 s poll still runs, and two checks can fall in that window. Amended above, before the bench, to count from `WiFi connecting`. The QA plan's line also named the wrong source (the HTTP client logs it).
+- **Carried to later tasks:** an empty SSID retrying amber forever (T-010's notes); `LinkState()` ahead of `httpClient`'s gateway (T-011's notes).
+- **Deferred minors:**
+  - CLAUDE.md says the `WIFI_*` messages go only on a state change; `WIFI_CONNECTED` also goes on a gateway change.
+  - The QA plan's "Got IP outside an attempt" note guesses the outcome; the probe's connect-while-joined result settles it.
+  - If `xTimerStop` fails to queue but the token's pended call succeeds, an old expiry can carry the new token (one early step, logged).
+  - A timer item lost to a full controller queue strands the rules until a press (hardening: an atomic token picked up on `Run()`'s 1 s timeout).
+  - A failed `Connect()` post only logs.
+  - `rssi` isn't logged with a disconnect.
+- **Declined to judge, ruled:** the empty password is not a defect (`"ssid:"` splits into two parts); got IP while waiting stays ignored pending the probe; the rest are pre-existing or later tasks' (`httpClient`'s string race, `onWifiScan`'s failed send, the API key in the log, duplicate SSIDs, unchecked `xTaskCreate`, the wording).
+
