@@ -5,10 +5,10 @@ Workflow rules: `CLAUDE.md` (Workflow section). Rationale and templates: `.docs/
 ## Status
 
 Active:  WiFi that recovers by itself (A): designed and split into T-007–T-011 (§ WiFi that recovers by itself (A)). Release pipeline (C): T-001–T-003 done; T-004 held on purpose (Next)
-Now:     T-007 (native unit tests) on `feature/T-007-native-tests`. Jeff: rule on the slot-drain suggestion (Backlog, "A dropped panic has no modal"), and delete `ci/T-003-github-check` on GitHub (the local copy is gone)
+Now:     T-007 (native unit tests) implemented and reviewed on `feature/T-007-native-tests` (`b45522b`). Jeff: push it and open the PR; after its first run, add the `Native unit tests` branch-protection rule; rule on the purity-guard pattern (the task file's deferred minors). Jeff: rule on the slot-drain suggestion (Backlog, "A dropped panic has no modal"), and delete `ci/T-003-github-check` on GitHub (the local copy is gone)
 Next:    T-008 → T-009 → T-010 / T-011, then maybe B (UI speed). The first `develop` → `main` merge, which publishes `v1.0.0-RC.1` and closes T-004, waits until A lands (Jeff, 2026-12-05). Jeff also rules on the release guards (Backlog)
 Blocked: none (`develop` is pushed and protected like AstrOs.ESP's)
-Last:    2026-12-07: project A designed with Jeff (spec approved) and split into T-007–T-011; native unit tests adopted, like AstrOs.ESP's. Earlier: T-006 done (PR #4)
+Last:    2026-12-07: T-007 implemented and reviewed (native tests 9/9, firmware app the same size). Project A designed with Jeff (spec approved) and split into T-007–T-011; native unit tests adopted, like AstrOs.ESP's. Earlier: T-006 done (PR #4)
 
 ## Release pipeline (C)
 
