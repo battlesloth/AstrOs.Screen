@@ -74,11 +74,21 @@ private:
         Waiting,       // the retry wait's timer pending
         Connected,     // got IP
         Disconnecting, // our own esp_wifi_disconnect(): its event is expected, then afterDisconnect_
+        Scanning,      // a scan in flight, then scanThen_
     };
     enum class AfterDisconnect : uint8_t
     {
         Connect,   // a Connect press (Start)
+        Scan,      // a scan request, then Connect
         RetryWait, // the wait for failures_ (the attempt limit counted one)
+    };
+
+    enum class ScanThen : uint8_t
+    {
+        StayOff,
+        StayConnected, // still joined: nothing to do
+        Connect,       // not joined: attempt at once (a scan resets the waits)
+        Reconnect,     // still associated, but a press or a lost IP needs a fresh join: disconnect, then Connect
     };
 
     template <typename Rule> WifiAction Reported(Rule rule);
@@ -86,15 +96,17 @@ private:
     WifiAction BeginConnect();
     WifiAction BeginWait();
     WifiAction BeginDisconnect(AfterDisconnect then);
+    WifiAction BeginScan(ScanThen then);
     WifiAction Failed();
     WifiAction Disconnected();
 
     Phase phase_ = Phase::Off;
     AfterDisconnect afterDisconnect_ = AfterDisconnect::RetryWait;
+    ScanThen scanThen_ = ScanThen::StayOff;
     WifiLinkState state_ = WifiLinkState::Off;
     uint32_t timerToken_ = 0; // the pending timer's token; 0: none pending
     uint32_t lastToken_ = 0;
-    uint8_t failures_ = 0; // since the last join or start
+    uint8_t failures_ = 0; // since the last join, start or scan
 };
 
 #endif

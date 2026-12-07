@@ -61,6 +61,16 @@ WifiAction WifiReconnect::BeginDisconnect(AfterDisconnect then)
     return action;
 }
 
+WifiAction WifiReconnect::BeginScan(ScanThen then)
+{
+    phase_ = Phase::Scanning;
+    scanThen_ = then;
+    timerToken_ = 0;
+    WifiAction action;
+    action.step = WifiStep::Scan;
+    return action;
+}
+
 // One more failure, then its wait.
 WifiAction WifiReconnect::Failed()
 {
@@ -79,6 +89,8 @@ WifiAction WifiReconnect::Disconnected()
     {
     case AfterDisconnect::Connect:
         return BeginConnect();
+    case AfterDisconnect::Scan:
+        return BeginScan(ScanThen::Connect);
     default:
         return BeginWait();
     }
@@ -96,7 +108,16 @@ WifiAction WifiReconnect::Start(bool)
             case Phase::Connected:
                 return BeginDisconnect(AfterDisconnect::Connect);
             case Phase::Disconnecting:
-                afterDisconnect_ = AfterDisconnect::Connect;
+                if (afterDisconnect_ != AfterDisconnect::Scan) // a scan asked for first still runs, then connects
+                {
+                    afterDisconnect_ = AfterDisconnect::Connect;
+                }
+                return WifiAction{};
+            case Phase::Scanning: // after the scan; the press shows at once
+                scanThen_ = scanThen_ == ScanThen::StayConnected || scanThen_ == ScanThen::Reconnect
+                                ? ScanThen::Reconnect
+                                : ScanThen::Connect;
+                state_ = WifiLinkState::Connecting;
                 return WifiAction{};
             default: // Off, Waiting: at once (a wait's token goes stale)
                 return BeginConnect();
@@ -104,14 +125,57 @@ WifiAction WifiReconnect::Start(bool)
         });
 }
 
+// A scan resets the waits (not the refusal count). One scan at a time.
 WifiAction WifiReconnect::ScanRequested()
 {
-    return {};
+    return Reported(
+        [&]
+        {
+            switch (phase_)
+            {
+            case Phase::Off:
+                return BeginScan(ScanThen::StayOff);
+            case Phase::Connected: // ESP-IDF scans without dropping the connection
+                return BeginScan(ScanThen::StayConnected);
+            case Phase::Waiting: // the wait is dropped
+                failures_ = 0;
+                return BeginScan(ScanThen::Connect);
+            case Phase::Attempting: // esp_wifi_scan_start() fails during an attempt
+                failures_ = 0;
+                return BeginDisconnect(AfterDisconnect::Scan);
+            case Phase::Disconnecting:
+                failures_ = 0;
+                afterDisconnect_ = AfterDisconnect::Scan;
+                return WifiAction{};
+            default: // Scanning
+                return WifiAction{};
+            }
+        });
 }
 
 WifiAction WifiReconnect::OnScanDone()
 {
-    return {};
+    return Reported(
+        [&]
+        {
+            if (phase_ != Phase::Scanning)
+            {
+                return WifiAction{};
+            }
+            switch (scanThen_)
+            {
+            case ScanThen::StayOff:
+                phase_ = Phase::Off;
+                return WifiAction{};
+            case ScanThen::StayConnected:
+                phase_ = Phase::Connected;
+                return WifiAction{};
+            case ScanThen::Reconnect:
+                return BeginDisconnect(AfterDisconnect::Connect);
+            default:
+                return BeginConnect();
+            }
+        });
 }
 
 WifiAction WifiReconnect::OnDisconnected(uint8_t)
@@ -128,6 +192,13 @@ WifiAction WifiReconnect::OnDisconnected(uint8_t)
                 return Failed();
             case Phase::Disconnecting: // expected: ours, so neither a failure nor a refusal
                 return Disconnected();
+            case Phase::Scanning: // still joined when the scan began: dropped, so connect after it
+                if (scanThen_ == ScanThen::StayConnected || scanThen_ == ScanThen::Reconnect)
+                {
+                    scanThen_ = ScanThen::Connect;
+                    state_ = WifiLinkState::Connecting;
+                }
+                return WifiAction{};
             default:
                 return WifiAction{};
             }
@@ -156,6 +227,12 @@ WifiAction WifiReconnect::OnLostIp()
     return Reported(
         [&]
         {
+            if (phase_ == Phase::Scanning && scanThen_ == ScanThen::StayConnected)
+            {
+                scanThen_ = ScanThen::Reconnect; // rejoin when the scan ends
+                state_ = WifiLinkState::Connecting;
+                return WifiAction{};
+            }
             if (phase_ != Phase::Connected) // while connecting, ESP-IDF's late notice of an earlier drop
             {
                 return WifiAction{};

@@ -167,7 +167,7 @@ public:
 - [x] Slice 1 (start, join, waits, drops, attempt limit, failed connect call, stale timers): 10 of 11 RED on the scaffold, then GREEN (`StartsOff` checks the default; mutant-checked below)
 - [x] Slice 2: Connect presses, failed disconnect call: 4 of 5 RED, then GREEN (`ConnectPressWhileWaiting` passes on arrival; mutant-checked below)
 - [x] Slice 3: lost IP, stray events: 1 of 4 RED, then GREEN (the three "ignored" tests pass on arrival; mutant-checked below)
-- [ ] Slice 4: scan
+- [x] Slice 4: scan, and changes during a scan: 11 of 11 RED, then GREEN
 - [ ] Slice 5: the password rule
 - [ ] Mutants for the tests that pass on arrival
 - [ ] Lib README (carry-out rules), `lib_native/README.md` row, CLAUDE.md, `pr-validation.md` counts

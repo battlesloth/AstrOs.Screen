@@ -272,3 +272,134 @@ TEST(WifiReconnect, GotIpOutsideAnAttemptIsIgnored)
     EXPECT_FALSE(a.markProven);
     EXPECT_EQ(waiting.State(), WifiLinkState::Connecting);
 }
+
+TEST(WifiReconnect, ScanWhileConnectedKeepsTheConnection)
+{
+    WifiReconnect r = Joined();
+    WifiAction a = r.ScanRequested();
+    EXPECT_EQ(a.step, WifiStep::Scan);
+    EXPECT_FALSE(a.stateChanged);
+    EXPECT_EQ(r.State(), WifiLinkState::Connected);
+    WifiAction b = r.OnScanDone();
+    EXPECT_EQ(b.step, WifiStep::None);
+    EXPECT_FALSE(b.stateChanged);
+    EXPECT_EQ(r.State(), WifiLinkState::Connected);
+    EXPECT_EQ(r.OnDisconnected(WifiReason::BeaconTimeout).timerMs, 1000u); // still joined: a drop as usual
+}
+
+TEST(WifiReconnect, ScanWhileWaitingPausesThenConnects)
+{
+    WifiReconnect r;
+    r.Start(true);
+    WifiAction wait = r.OnDisconnected(WifiReason::NoApFound);
+    EXPECT_EQ(r.ScanRequested().step, WifiStep::Scan);
+    EXPECT_EQ(r.OnTimer(wait.timerToken).step, WifiStep::None);
+    WifiAction a = r.OnScanDone();
+    EXPECT_EQ(a.step, WifiStep::Connect);
+    EXPECT_EQ(a.timerMs, 30000u);
+    EXPECT_EQ(r.State(), WifiLinkState::Connecting);
+}
+
+TEST(WifiReconnect, ScanDuringAttemptDisconnectsFirst)
+{
+    WifiReconnect r;
+    r.Start(true);
+    EXPECT_EQ(r.ScanRequested().step, WifiStep::Disconnect);
+    EXPECT_EQ(r.OnDisconnected(kAssocLeave).step, WifiStep::Scan);
+    EXPECT_EQ(r.OnScanDone().step, WifiStep::Connect);
+}
+
+TEST(WifiReconnect, ScanResetsWaits)
+{
+    WifiReconnect r;
+    r.Start(true);
+    for (uint32_t ms : {1000u, 2000u, 4000u, 8000u})
+    {
+        WifiAction wait = r.OnDisconnected(WifiReason::NoApFound);
+        EXPECT_EQ(wait.timerMs, ms);
+        if (ms != 8000u)
+        {
+            r.OnTimer(wait.timerToken);
+        }
+    }
+    r.ScanRequested();
+    ASSERT_EQ(r.OnScanDone().step, WifiStep::Connect);
+    EXPECT_EQ(r.OnDisconnected(WifiReason::NoApFound).timerMs, 1000u);
+}
+
+TEST(WifiReconnect, ScanWhileOff)
+{
+    WifiReconnect r;
+    WifiAction a = r.ScanRequested();
+    EXPECT_EQ(a.step, WifiStep::Scan);
+    EXPECT_FALSE(a.stateChanged);
+    EXPECT_EQ(r.OnScanDone().step, WifiStep::None);
+    EXPECT_EQ(r.State(), WifiLinkState::Off);
+}
+
+TEST(WifiReconnect, SecondScanRequestIsIgnored)
+{
+    WifiReconnect r;
+    ASSERT_EQ(r.ScanRequested().step, WifiStep::Scan);
+    EXPECT_EQ(r.ScanRequested().step, WifiStep::None);
+    EXPECT_EQ(r.OnScanDone().step, WifiStep::None);
+    EXPECT_EQ(r.State(), WifiLinkState::Off);
+}
+
+TEST(WifiReconnect, StartDuringScanConnectsAfterIt)
+{
+    WifiReconnect r;
+    ASSERT_EQ(r.ScanRequested().step, WifiStep::Scan);
+    WifiAction a = r.Start(false);
+    EXPECT_EQ(a.step, WifiStep::None);
+    EXPECT_TRUE(a.stateChanged); // the press shows at once
+    EXPECT_EQ(r.State(), WifiLinkState::Connecting);
+    WifiAction b = r.OnScanDone();
+    EXPECT_EQ(b.step, WifiStep::Connect);
+    EXPECT_FALSE(b.stateChanged);
+}
+
+// Beyond the task's list: something changes during a scan.
+
+TEST(WifiReconnect, ConnectPressDuringConnectedScanReconnectsAfterIt)
+{
+    WifiReconnect r = Joined();
+    r.ScanRequested();
+    WifiAction a = r.Start(false);
+    EXPECT_EQ(a.step, WifiStep::None);
+    EXPECT_TRUE(a.stateChanged);
+    EXPECT_EQ(r.OnScanDone().step, WifiStep::Disconnect); // still joined to the old network
+    EXPECT_EQ(r.OnDisconnected(kAssocLeave).step, WifiStep::Connect);
+}
+
+TEST(WifiReconnect, DropDuringConnectedScanConnectsAfterIt)
+{
+    WifiReconnect r = Joined();
+    r.ScanRequested();
+    WifiAction a = r.OnDisconnected(WifiReason::BeaconTimeout);
+    EXPECT_EQ(a.step, WifiStep::None); // no attempt while the scan runs
+    EXPECT_TRUE(a.stateChanged);
+    EXPECT_EQ(r.State(), WifiLinkState::Connecting);
+    EXPECT_EQ(r.OnScanDone().step, WifiStep::Connect); // at once: a scan resets the waits
+}
+
+TEST(WifiReconnect, LostIpDuringConnectedScanReconnectsAfterIt)
+{
+    WifiReconnect r = Joined();
+    r.ScanRequested();
+    WifiAction a = r.OnLostIp();
+    EXPECT_EQ(a.step, WifiStep::None);
+    EXPECT_TRUE(a.stateChanged);
+    EXPECT_EQ(r.OnScanDone().step, WifiStep::Disconnect);
+    EXPECT_EQ(r.OnDisconnected(kAssocLeave).step, WifiStep::Connect);
+}
+
+TEST(WifiReconnect, ScanRequestDuringOurDisconnectScansThenConnects)
+{
+    WifiReconnect r = Joined();
+    ASSERT_EQ(r.OnLostIp().step, WifiStep::Disconnect);
+    EXPECT_EQ(r.ScanRequested().step, WifiStep::None);
+    EXPECT_EQ(r.Start(false).step, WifiStep::None); // a press after the scan request keeps the scan
+    EXPECT_EQ(r.OnDisconnected(kAssocLeave).step, WifiStep::Scan);
+    EXPECT_EQ(r.OnScanDone().step, WifiStep::Connect);
+}
