@@ -104,6 +104,7 @@ Jeff, 2026-12-07: "we should have native tests in this project where possible", 
 - [x] `./idf.sh build`, `git status --porcelain`, app size; clang-format; the build-script unittests
 - [x] Docs: `lib_native/README.md`, CLAUDE.md, README
 - [x] Final review (fresh reviewer, Opus) and its fixes
+- [x] QA: `.docs/qa/pr-validation.md` covers the native tests (new cases 11–17; case 4 now lists four checks). Each expected result was checked against real output. `.docs/qa/README.md` names the native tests
 - [ ] On GitHub: the PR's four checks; then Jeff adds the `Native unit tests` branch-protection rule
 - [ ] Done (on `develop` after the merge, as for T-006): task file to `completed/`, `PLAN.md` checkbox, Backlog's "host test target" item closed, Status and Log
 
@@ -156,9 +157,18 @@ It also confirmed firmware behavior is unchanged from `build/compile_commands.js
   - The four GitHub checks: on the PR.
   - 32-bit type emulation: out of scope; documented instead.
   - `ubuntu-latest`: consistent with the other jobs.
-  - No QA plan: no on-device change.
+  - QA plan: corrected after the PR opened (PR #5). `pr-validation.md` owns the PR checks, so it gains the native tests. No device walk is needed: see the next ruling.
   - `GTest::gtest_main` instead of the design's `test_main.cpp`: the task supersedes the design.
   - `Cancel` under threads: covered single-threaded.
   - Coverage, PlatformIO, the container: out of scope.
 
   Cost if wrong: each is recorded where its owner sees it.
+- Ruling (after the PR opened): no on-device QA walk, although `panic-stop.md` says to run it after any change to `PanicSlot`. The move changed no byte the Screen runs.
+  - The check: `develop` (`ecb65d8`) and this branch (`b45522b`) were built side by side in two worktrees.
+  - The result: 14 of the 15 loaded ELF sections are identical. The 15th, `.flash.appdesc`, differs only in the version (`1.0.0-dev.92` vs `-dev.93`) and the build time.
+  - Cost if wrong: none; the walk would exercise the same machine code.
+- Found during that check: a fresh worktree's `./idf.sh build` reordered `sdkconfig` (the `ESP LCD TOUCH` menu moved below LVGL's). It is not caused by T-007, and it depends on the checkout path.
+  - The cause: component manager 1.5.2 (`core.py`) writes the managed components by iterating a `set`. Their order follows the checkout's absolute path even with `PYTHONHASHSEED=0`.
+  - The proof: with the trees swapped between the two worktree paths, `develop`'s tree reorders at one path and T-007's stays clean at the other.
+  - The effect: Kconfig menu order only, with no value change, so the firmware is unaffected. The acceptance check (a clean `git status` after a build in the usual checkout) holds.
+  - Where it went: the `PLAN.md` Backlog for Jeff's ruling, plus a correction to CLAUDE.md's `PYTHONHASHSEED` note (both on `develop`).

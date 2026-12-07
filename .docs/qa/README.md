@@ -4,7 +4,7 @@ This directory holds manual, hands-on-hardware QA test plans for features in Ast
 
 ## Relationship to automated checks
 
-QA plans **complement**, not replace, automated checks. Anything that can be tested off-device (host-side unit tests, such as the build scripts' tests under `scripts/`) gets those tests first; they run in CI on every PR. QA plans then cover the end-to-end behavior on the Screen that host tests cannot reach:
+QA plans **complement**, not replace, automated checks. Anything that can be tested off-device (host-side unit tests: the native unit tests of `lib_native/`, and the build scripts' tests under `scripts/`) gets those tests first; they run in CI on every PR. QA plans then cover the end-to-end behavior on the Screen that host tests cannot reach:
 
 - Touch input and screen navigation (main screen pages, settings, modals, keyboard)
 - WiFi scan, connect, reconnect after the access point drops
