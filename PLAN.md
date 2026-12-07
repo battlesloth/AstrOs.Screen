@@ -5,7 +5,7 @@ Workflow rules: `CLAUDE.md` (Workflow section). Rationale and templates: `.docs/
 ## Status
 
 Active:  Release pipeline (C): T-001–T-003 done; T-004 held on purpose (Next). Panic Stop and Clear Panic is complete (§ Completed projects)
-Now:     Start project A with a seam-discovery session. Jeff: rule on the slot-drain suggestion (Backlog, "A dropped panic has no modal"), and delete `ci/T-003-github-check` on GitHub (the local copy is gone)
+Now:     Start project A with a seam-discovery session; its main suspect is confirmed on the bench (§ Planned projects, A). Jeff: rule on the slot-drain suggestion (Backlog, "A dropped panic has no modal"), and delete `ci/T-003-github-check` on GitHub (the local copy is gone)
 Next:    Project A's WiFi fixes (seam discovery first; findings in § Planned projects), maybe B (UI speed). The first `develop` → `main` merge, which publishes `v1.0.0-RC.1` and closes T-004, waits until those land (Jeff, 2026-12-05). Jeff also rules on the release guards (Backlog)
 Blocked: none (`develop` is pushed and protected like AstrOs.ESP's)
 Last:    2026-12-06: T-006 done (PR #4): Clear Panic from the Screen, the button follows the Server's state (5 s poll), scripts refused while panicked, the last tap wins; bench cases 12–17 pass. That completes Panic Stop and Clear Panic. Earlier: T-005 done (PR #3)
@@ -38,13 +38,20 @@ Spec: `.docs/specs/20261205-1114-workflow-and-release-pipeline-design.md` (appro
 
 Jeff's list (2026-12-05), not necessarily in this order. Each gets a seam-discovery session when it starts.
 
-- **A: Intermittent server connection.** The Screen sometimes can't connect to the Server. Investigated 2026-12-05 by reading the code; no bench repro yet, no code change. Bench setup today: the Screen points at the laptop's Server through socat (§ Completed projects, Panic Stop and Clear Panic).
+- **A: Intermittent server connection.** The Screen sometimes can't connect to the Server. Investigated 2026-12-05 by reading the code; the main suspect was confirmed on the bench 2026-12-06 (below); no code change yet. Bench setup today: the Screen points at the laptop's Server through socat (§ Completed projects, Panic Stop and Clear Panic).
   - **Main suspect: WiFi reconnect gives up for good.**
     - `wifi_controller.cpp:49-60` retries `esp_wifi_connect()` at most 5 times, back to back from the disconnect event. Then it shows red and never tries again; only Connect in settings or a reboot recovers.
     - `retryCount` resets only in `Connect()` (`:168`), not on `IP_EVENT_STA_GOT_IP`, so the 5 retries cover the whole power-on session, not each drop.
-    - The bench never drops, which would explain why it doesn't reproduce there. In gateway mode the Pi is the access point and probably comes up well after the Screen, so powering both on together may use up the budget (unconfirmed).
+    - The bench never drops, which would explain why it doesn't reproduce there. In gateway mode the Pi is the access point and probably comes up well after the Screen, so powering both on together may use up the budget.
+    - **Confirmed on the bench, 2026-12-06** (`1.0.0-dev.82`, phone hotspot, timestamped serial monitor):
+      - **A drop:** the hotspot went off at 01:51:14 UTC (`Reason:200`). Retries 2–5 failed about 2.4 s apart (`Reason:201`). At 01:51:26, 12 s after the drop, came `Failed to connect to wifi network` and red.
+      - **No retry afterwards:** the laptop saw the hotspot back by 01:51:52, and the Screen logged nothing more for over a minute. There was no scan and no connect attempt, and the polls had stopped too.
+      - **So any outage longer than about 12 s is permanent** until someone presses Connect or reboots: a hotspot toggle, a router reboot, a walk out of range.
+      - **Boot with the access point down:** the first attempt came 1.9 s after power-on and the give-up at 16.4 s. After that, nothing, even with the hotspot back on.
+      - In gateway mode the Pi's access point must therefore be up within about 16 s of the Screen powering on. The Pi's time to bring up its access point hasn't been measured.
+      - **Not shown on the bench:** that successful reconnects spend the budget too (the code says so: `retryCount` resets only in `Connect()`). That needs outages under 12 s, so the signal must be blocked rather than the hotspot toggled, and no shielding was at hand.
   - **Why WiFi trouble reads as API trouble:**
-    - `isWifiConnected` stays true while reconnecting (amber); only the final give-up clears it (the `WIFI_DISCONNECTED` case in `uiUpdateTask`). Presses during a reconnect are sent and fail, and since T-006 the panic-state polls fail quietly too.
+    - `isWifiConnected` stays true while reconnecting (amber); only the final give-up clears it (the `WIFI_DISCONNECTED` case in `uiUpdateTask`). Presses during a reconnect are sent and fail, and since T-006 the panic-state polls fail quietly too. Bench, 2026-12-06: polls ran and failed through the 12 s of retries.
     - Every failure (WiFi down, wrong IP, Server off, timeout) shows the same "Failed to send script command".
   - **Ruled out: Server latency.** nginx serves `/api/` on port 80, and `runScript` queues and answers 200 at once (AstrOs.Server `api_server.ts:1467`). The Screen's default timeout is 5 s.
   - **Ranked lower:**
@@ -52,9 +59,11 @@ Jeff's list (2026-12-05), not necessarily in this order. Each gets a seam-discov
     - `httpClient`'s strings are written by `uiUpdateTask` and the LVGL handlers and read by `wifiTask` without a lock. The window is tiny, and losing the race is more likely a crash than a failed request. Since T-006 the panic-state poll reads `apiKey` every 5 s, not only on a press: a key over 15 characters is heap-allocated, so `SetApiKey` from `lvglTask` can free what `set_header` is reading.
     - The default `WIFI_PS_MIN_MODEM` power save (unproven).
     - Router mode: fast scan joins the first matching access point, not the strongest, and never roams.
-  - **Bench repro** (phone hotspot, serial monitor):
-    1. Hotspot off, reboot, wait for red, hotspot on. The bug keeps it red, after six `Reason:201` lines and `Failed to connect to wifi network`.
-    2. Connected: hotspot off for ~10 s, then on; let it reconnect; repeat. Within a few cycles a drop stays red.
+  - **Bench repro** (phone hotspot on 2.4 GHz, `./idf.sh -p <port> monitor --timestamps`). Joining the hotspot replaces the Screen's saved WiFi, so re-enter it afterwards.
+    1. Hotspot off, reboot, wait for red, hotspot on. The bug keeps it red, after six `Reason:201` lines and `Failed to connect to wifi network`. Reproduced 2026-12-06.
+    2. Connected: hotspot off until red (about 12 s), then on. It stays red. Reproduced 2026-12-06.
+    3. Not run: connected, block the signal for under 12 s (a switched-off microwave, or a metal tin carried away) until amber, then restore it; repeat. Within a few rounds an amber should turn straight to red.
+    - The laptop's `nmcli` scans list a network for about 30 s after it vanishes, so they time only its return.
   - **Likely tasks (seam discovery first):**
     - A reconnect policy. Jeff decides; recommended: retry indefinitely with backoff, reset on success, treat reconnecting as not connected.
     - Failure messages that name the failure (WiFi down / can't reach the server at X / server error N).
@@ -125,6 +134,10 @@ Spec: `.docs/specs/20261205-1908-panic-stop-and-clear-design.md` (approved 2026-
 
 ## Log
 
+- 2026-12-06: Project A's bench repro run: the main suspect is confirmed, no code change (§ Planned projects, A)
+  - A drop longer than about 12 s is permanent: five retries back to back, then red, and no further attempt with the access point back. Booting with the access point down gives up at 16.4 s
+  - Reconnecting (amber) still counts as connected: polls failed through the retries
+  - Not shown: successful reconnects spending the budget (needs RF shielding); the code says so
 - 2026-12-06: T-006 done (PR #4, merged as `7781de5`); Panic Stop and Clear Panic complete
   - While the Server is panicked, the Panic button reads `clear panic` (the web remote's blue) and sends `POST /api/panicClear`. The button follows `GET /api/panicState`: polled every 5 s while WiFi is up, and checked on connect and after each panic or clear. Scripts are refused while panicked
   - The last tap wins (Jeff's ruling): `PanicSlot` and one front-of-queue wake-up, so repeated taps send one request
