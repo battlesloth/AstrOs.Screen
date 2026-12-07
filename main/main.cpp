@@ -23,8 +23,6 @@
 #define CLEAR_PANIC_COLOR 0x2A5A97 // the web remote's Clear Panic
 
 SemaphoreHandle_t xGuiSemaphore;
-// Atomic: the panic-state poll reads it from the esp_timer task, outside xGuiSemaphore.
-std::atomic<bool> isWifiConnected{false};
 bool sdCardMounted = false;
 // The Server's panic state as last checked. uiUpdateTask, its only writer, changes it under xGuiSemaphore, and the LVGL
 // handlers read it under the same lock.
@@ -171,6 +169,7 @@ void app_main()
 
     httpClient.Init(uiQueue, apiKey);
     wifiController.Init(uiQueue);
+    xTaskCreate(&WifiController::TaskEntry, "wifiControllerTask", 4096, NULL, 9, NULL);
 
     xTaskCreate(&wifiTask, "wifiTask", 8192, (void *)wifiQueue, 9, NULL);
     xTaskCreate(&uiUpdateTask, "uiUpdateTask", 4096, (void *)uiQueue, 8, NULL);
@@ -234,7 +233,7 @@ void panicStateTimerCallback(void *arg)
 // From the poll timer and WIFI_CONNECTED, never from an LVGL handler. Doesn't block.
 void postPanicStateCheck()
 {
-    if (!isWifiConnected || panicCheckPending.exchange(true))
+    if (wifiController.LinkState() != WifiLinkState::Connected || panicCheckPending.exchange(true))
     {
         return;
     }
@@ -309,7 +308,7 @@ void wifiTask(void *arg)
 
                 storageManager.saveServiceConfig(svcConfig);
 
-                wifiController.Connect(ssid, pass);
+                wifiController.Connect(ssid, pass, true);
                 break;
             }
             case AstrOsWifiMessageType::DISCONNECT:
@@ -449,7 +448,6 @@ void uiUpdateTask(void *arg)
                 httpClient.SetGateway(msg.message);
                 if (pdTRUE == xSemaphoreTake(xGuiSemaphore, portMAX_DELAY))
                 {
-                    isWifiConnected = true;
                     lv_obj_set_style_bg_color(ui_settingsscreen_btnwificonnect, lv_color_make(143, 206, 0), 0);
                     lv_obj_set_style_bg_color(ui_mainscreen_btnwifi, lv_color_make(143, 206, 0), 0);
                     xSemaphoreGive(xGuiSemaphore);
@@ -461,7 +459,6 @@ void uiUpdateTask(void *arg)
             {
                 if (pdTRUE == xSemaphoreTake(xGuiSemaphore, portMAX_DELAY))
                 {
-                    isWifiConnected = false;
                     lv_obj_set_style_bg_color(ui_settingsscreen_btnwificonnect, lv_color_make(184, 28, 28), 0);
                     lv_obj_set_style_bg_color(ui_mainscreen_btnwifi, lv_color_make(184, 28, 28), 0);
                     xSemaphoreGive(xGuiSemaphore);
@@ -609,7 +606,7 @@ void sendModalMessage(const char *text)
 void sendScriptToQueue(std::string scriptId)
 {
 
-    if (!isWifiConnected)
+    if (wifiController.LinkState() != WifiLinkState::Connected)
     {
         sendNotConnectedMessage();
         return;
@@ -680,7 +677,7 @@ void onScript9(lv_event_t *e)
 void onPanicStop(lv_event_t *e)
 {
 
-    if (!isWifiConnected)
+    if (wifiController.LinkState() != WifiLinkState::Connected)
     {
         sendNotConnectedMessage();
         return;
@@ -797,7 +794,7 @@ void onUseGatewayUnchecked(lv_event_t *e)
 
 void onSyncScripts(lv_event_t *e)
 {
-    if (!isWifiConnected)
+    if (wifiController.LinkState() != WifiLinkState::Connected)
     {
         sendNotConnectedMessage();
         return;
