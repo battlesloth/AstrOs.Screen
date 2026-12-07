@@ -15,7 +15,7 @@ The Screen gives up on WiFi for good after five back-to-back retries, a budget f
 ## Contract (pinned — do not change)
 
 - **From T-007:** the `lib_native/` layout, `scripts/native-tests.sh`, and the purity rule (no `freertos/`, `esp_`, `driver/`, `nvs_`, `sdmmc_`, `lvgl`, `cJSON` includes).
-- **The design's values:** waits of 1000, 2000, 4000, 8000 ms after the first four failures since the last join or start, then 10000 ms; a 30000 ms attempt limit; a refused password counts on reasons 15, 202 and 204 only; an unproven password stops after 2 refusals.
+- **The design's values:** waits of 1000, 2000, 4000, 8000 ms after the first four failures since the last join or start, then 10000 ms; a 30000 ms attempt limit; a refused password counts on reasons 15, 202 and 204 only; an unproven password stops after 2 refusals. *Amended 2026-12-07 (Jeff, from the final review):* guards of 5000 ms on the Screen's own disconnects and 15000 ms on scans.
 - **Produces** (T-009 and T-010 rely on these names and types exactly). Header `lib_native/AstrOsWifiReconnect/include/wifi_reconnect.hpp`:
 
 ```cpp
@@ -25,8 +25,8 @@ enum class WifiStep { None, Connect, Disconnect, Scan, Wait };
 struct WifiAction
 {
     WifiStep step = WifiStep::None;
-    uint32_t timerMs = 0;         // Connect: the attempt limit; Wait: the wait
-    uint32_t timerToken = 0;      // Connect and Wait: hand back to OnTimer when the timer fires
+    uint32_t timerMs = 0;         // Connect: the attempt limit; Wait: the wait; Disconnect and Scan: the guard
+    uint32_t timerToken = 0;      // Connect, Wait, Disconnect and Scan: hand back to OnTimer when the timer fires
     bool stateChanged = false;    // State() differs from before this call: report it
     bool passwordRefused = false; // stopped on an unproven password: show the modal
     bool markProven = false;      // first join with an unproven password: store wifiProven = 1
@@ -66,10 +66,11 @@ public:
   - **Timer first:** before any step other than `None`, stop the timer.
   - `Connect`: call `esp_wifi_connect()`, then start the timer for `timerMs` with `timerToken`. If the call fails, feed `OnConnectCallFailed()`.
   - `Wait`: start the timer for `timerMs` with `timerToken`.
-  - `Disconnect`: call `esp_wifi_disconnect()`. If it fails, feed `OnDisconnectCallFailed()`.
-  - `Scan`: start a non-blocking scan.
+  - `Disconnect`: call `esp_wifi_disconnect()`, then start the timer for `timerMs` with `timerToken`. If the call fails, feed `OnDisconnectCallFailed()`.
+  - `Scan`: start a non-blocking scan, then start the timer for `timerMs` with `timerToken`. If the scan fails to start, feed `OnScanDone()`.
   - **The flags,** whatever the step: report `State()` if `stateChanged`; show the modal if `passwordRefused`; store the key if `markProven`.
   - **Chaining:** each fed call returns an action, carried out the same way.
+  - *Amended 2026-12-07 (Jeff, from the final review): `Disconnect` and `Scan` gained their timers, and a scan that fails to start feeds `OnScanDone()`, so a lost event can't strand the rules.*
 
 ## Task
 
@@ -162,4 +163,89 @@ public:
 
 <!-- Added when work STARTS, not at authoring time. Check off + commit as work proceeds. -->
 
-- [ ]
+- [x] Branch `feature/T-008-reconnect-rules` off `develop` at `0cc8617`
+- [x] Header (the Contract, plus `kRetryWaitsMs`, `kRetryWaitCapMs`, `kAttemptLimitMs`, `kRefusalsToStop`), component `CMakeLists.txt`, an empty-action scaffold
+- [x] Slice 1 (start, join, waits, drops, attempt limit, failed connect call, stale timers): 10 of 11 RED on the scaffold, then GREEN (`StartsOff` checks the default; mutant-checked below)
+- [x] Slice 2: Connect presses, failed disconnect call: 4 of 5 RED, then GREEN (`ConnectPressWhileWaiting` passes on arrival; mutant-checked below)
+- [x] Slice 3: lost IP, stray events: 1 of 4 RED, then GREEN (the three "ignored" tests pass on arrival; mutant-checked below)
+- [x] Slice 4: scan, and changes during a scan: 11 of 11 RED, then GREEN
+- [x] Slice 5: the password rule: 6 of 8 RED, then GREEN (`ProvenJoinDoesNotMarkProven` and `ProvenNeverStops` pass on arrival; mutant-checked below)
+- [x] Mutants for the tests that pass on arrival: each of the seven caught its mutant (see Results)
+- [x] Lib README (what it decides; the carry-out rules), `lib_native/README.md` row, CLAUDE.md, `pr-validation.md` counts (one count, in case 11)
+- [x] `./idf.sh build` and `git status --porcelain`; purity; clang-format
+- [x] Final review (fresh reviewer, Opus; "with fixes") and its in-scope fixes
+- [x] Guard timers on `Disconnect` and `Scan`, and the failed-scan rule (Contract amended by Jeff, 2026-12-07)
+- [ ] On GitHub: the PR's four checks
+- [ ] Done (on `develop` after the merge): task file to `completed/`, `PLAN.md` checkbox, Status and Log
+
+**Rulings** (builder decisions the task leaves open; each pinned by a test):
+- **Seven tests beyond the task's 32**, plus twelve more from the final review (below), so the count is 51, plus T-007's nine, making 60. They pin event/phase pairs the task leaves open, which T-009 will feed:
+  - `ConnectPressWhileDisconnectingConnectsAfterTheEvent`
+  - `DisconnectWhileWaitingIsIgnored`
+  - `GotIpOutsideAnAttemptIsIgnored`
+  - `ConnectPressDuringConnectedScanReconnectsAfterIt`
+  - `DropDuringConnectedScanConnectsAfterIt`
+  - `LostIpDuringConnectedScanReconnectsAfterIt`
+  - `ScanRequestDuringOurDisconnectScansThenConnects`
+
+  Cost if wrong: seven tests to delete.
+- **A Connect press during a scan reports `Connecting` at once:** `stateChanged` is set on the `Start` that returns `None`. Cost if wrong: the amber shows a scan later.
+- **A drop or lost IP during a connected scan rejoins at once when the scan ends** (a lost IP disconnects first), not from a 1 s wait. The design says the first attempt after a scan goes at once. Cost if wrong: up to 1 s sooner.
+- **A scan request during one of our own disconnects survives a later Connect press:** scan, then connect. Cost if wrong: none.
+- **Stray events are ignored:** a disconnect with no attempt in flight (waiting, off, or scanning while not joined), and got IP outside an attempt. ESP-IDF sends one disconnect per attempt.
+  - Cost if wrong, for a stray disconnect: none, since no attempt is in flight to fail.
+  - Cost if wrong, for a got IP while waiting (corrected after the final review): under an event race the Screen sits amber while actually joined, refusing presses, until the link drops. The race: a press during an attempt that has just failed; both that failure's event and our own disconnect's event arrive; the attempt joins anyway.
+  - Accepting got IP while waiting would trade that for a possible false green. Which is safer depends on ESP-IDF behavior nobody has measured yet, so it stays as is, for T-009's bench (Notes from T-008's review, in T-009's task file).
+- **`NewStartResetsRefusals` needs the retry's `OnTimer` before its last refusal,** because a refusal while waiting would be a stray. The task's other tests say "each after its OnTimer". Cost if wrong: none.
+- **Verification's "plus T-007's six" is nine now:** T-007's final review added suite `NativeBuild`.
+
+**Finding for T-009 (resolved after the final review):**
+- By the original Contract, a `Disconnect` started no timer. If `esp_wifi_disconnect()` succeeded but no event ever came, the rules would wait in `Disconnecting` forever. The final review found the same for `Scan`.
+- Jeff chose guard timers (Final review, below), so recovery no longer depends on what T-009's bench finds.
+
+**Results:**
+- `scripts/native-tests.sh`: 48/48 (39 in `WifiReconnect`). Each slice was RED first: 10 of 11, 4 of 5, 1 of 4, 11 of 11, and 6 of 8.
+- Seven tests passed on arrival, because the behavior already existed or ignoring is the default. Each was caught by a mutant that breaks exactly its rule:
+  - `StartsOff`: the initial state is `Connecting`.
+  - `ConnectPressWhileWaiting`: `Start` keeps the failures.
+  - `LostIpWhileWaitingIsIgnored`: lost IP acts while waiting.
+  - `DisconnectWhileWaitingIsIgnored`: a stray disconnect is counted.
+  - `GotIpOutsideAnAttemptIsIgnored`: got IP is accepted while waiting.
+  - `ProvenJoinDoesNotMarkProven`: `markProven` is always set.
+  - `ProvenNeverStops`: refusals count for a proven password.
+- `./idf.sh build` passes. ESP-IDF lists `AstrOsWifiReconnect` as a component and compiles it with no warnings. `main.bin` is still 1,778,080 bytes: the lib is unused until T-009. `git status` is clean afterwards (no `sdkconfig` change).
+- Purity OK. clang-format 18.1.8 is clean on the three new C++ files.
+
+**Final review** (a fresh reviewer, on Opus; verdict "with fixes"). It ran the suite, the purity check, and scratch scenario tests and mutants in a throwaway worktree.
+- **Fixed (Important 3): rules the task names that no test pinned.** Five tests now pin them. Each passes on the real code and failed against a mutant that breaks its rule:
+  - `ConnectPressFromProvenNetworkIsUnproven` and `ConnectPressFromProvenNetworkMarksTheNewPasswordProven` (T-010's central case). Mutant: `Start` never un-proves.
+  - `StaleAttemptTimerAfterConnectPressIsIgnored` and `StaleAttemptTimerAfterScanRequestIsIgnored`. Mutant: `BeginDisconnect` keeps the attempt's timer.
+  - `RefusalReasonOnOurDisconnectDoesNotCount`. Mutant: our own disconnect counts refusals.
+
+  The suite is now 53/53.
+- **Fixed after Jeff's ruling** (he chose guard timers now; the Contract amended, 2026-12-07):
+  - **Important 1:** a scan that never starts (`esp_wifi_scan_start()` fails) left the rules waiting for a `SCAN_DONE` that never comes, ignoring presses until a reboot.
+    - The carry-out rules now say: feed `OnScanDone()`.
+    - Pinned by `FailedScanStartRecoversThroughScanDone`. It passed on arrival, since `OnScanDone()` already did the right thing. A mutant that keeps a scan from returning to `Connected` fails it.
+  - **Important 2:** `Disconnect` and `Scan` had no guard timer, so a lost event, or an idle station's disconnect posting none, left the rules stuck.
+    - Now a `Disconnect` carries a 5 s guard and a `Scan` a 15 s one. A guard that fires acts as the missing event.
+    - Pinned by `DisconnectGuardActsAsTheEvent`, `AbandonWithNoDisconnectEventStillRetries`, `LateDisconnectEventAfterTheGuardOnlyCostsARetry`, `ScanGuardActsAsScanDone` and `LateScanDoneAfterTheGuardIsIgnored`. Each failed first.
+  - **`ConnectingAlwaysHasATimerThatMovesItOn` pins the promise behind both.** It runs 2,000 random sequences of 60 events, carried out as T-009 will, and checks that while `Connecting` a timer is always running that moves the rules on. It fails on the pre-guard lib.
+
+  The suite is now 60/60.
+- **Ruling:** `ConnectPressWhileWaiting` runs three failures where the task says "after one failure". It stands, because it also pins that the press resets the waits.
+- **Deferred minors:**
+  - No test pins that a scan resets the waits in the attempt and our-disconnect cases.
+  - No test pins that a disconnect during a scan begun while not joined is ignored.
+  - `BeginWait()` indexes `kRetryWaitsMs[failures_ - 1]`. Every path has `failures_ >= 1` today; a clamp would guard a future one.
+  - The README's `Connecting` list leaves out a scan that will connect or reconnect when it ends.
+- **The reviewer's declined-to-judge list stands:**
+  - The refusal reasons: T-010's bench.
+  - Repeated `esp_wifi_connect()` errors retry forever: the Contract makes a call failure a failure.
+  - The amber shows a scan early on a press: cosmetic.
+  - The scan rulings.
+  - The reserved-identifier include guard: the repo's convention.
+  - `PrintTo` linkage.
+  - ESP-IDF's own behavior: T-009's bench.
+  - Out-of-scope wiring.
+  - `./idf.sh`: run by the executor.

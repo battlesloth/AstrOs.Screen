@@ -123,7 +123,7 @@ The firmware's behavior doesn't change; only an include path does.
 It covers, each pinned by tests:
 - the waits (1, 2, 4, 8, then 10 s), the reset on got IP, an immediate first attempt after start or Connect, and a 1 s wait for the first retry after a drop;
 - the 30 s abandon;
-- ignoring the disconnect events it asked for;
+- ignoring the disconnect events it asked for, and carrying on when one of those, or a scan done, never comes (5 s, 15 s; amended 2026-12-07, Jeff);
 - lost IP while connected or while connecting;
 - the scan pause and resume;
 - the password rule: the reasons that count, the count of two, proven versus unproven, and the reset on a new start;
@@ -139,7 +139,7 @@ The reason codes are the lib's own constants, with ESP-IDF's numbers. The contro
 
 **Its own task.** `WifiController` starts a FreeRTOS task with its own queue. Everything that changes WiFi state reaches it as a message, in order:
 - From the ESP-IDF event handler: station connected; disconnected (with `reason` and `rssi`); got IP (with the gateway); lost IP; scan done. The handler only copies the event into the queue with a zero timeout, and logs if the queue is full. It calls nothing else.
-- From a one-shot timer: retry now, or abandon the attempt. The timer callback only posts.
+- From a one-shot timer: retry now, abandon the attempt, or carry on when an expected event never came (below). The timer callback only posts.
 - From `wifiTask`: Scan, and Connect.
 
 The task feeds each message to T-008's rules and carries out the action: `esp_wifi_connect()`, `esp_wifi_disconnect()`, start the timer, scan, or report a state change.
@@ -159,7 +159,7 @@ The controller tells `uiQueue` only on a state change (`WIFI_CONNECTING`, `WIFI_
 - The first attempt after boot, after a Connect press or after a scan goes at once. The first retry after a drop waits 1 s.
 - `esp_wifi_connect()` returning an error counts as a failed attempt: no event will come, so the next wait starts anyway.
 
-**Disconnects the controller asked for** (a Scan or Connect during an attempt, Connect while joined, the 30 s abandon, lost IP while joined): the disconnect event that follows is expected and is never counted as a failure. If `esp_wifi_disconnect()` reports there was nothing to disconnect, no event comes, so the controller doesn't wait for one.
+**Disconnects the controller asked for** (a Scan or Connect during an attempt, Connect while joined, the 30 s abandon, lost IP while joined): the disconnect event that follows is expected and is never counted as a failure. If `esp_wifi_disconnect()` reports there was nothing to disconnect, no event comes, so the controller doesn't wait for one. If the event never comes anyway, the controller carries on after 5 s as if it had. *(Amended 2026-12-07, Jeff, from T-008's final review: a lost event must not strand the Screen.)*
 
 **Lost IP** (`IP_EVENT_STA_LOST_IP`): while `Connected` and still associated (a lapsed DHCP lease), the controller disconnects and rejoins through the normal retries. While `Connecting` it's ignored: ESP-IDF sends it about 120 s after any drop.
 
@@ -169,6 +169,7 @@ The controller tells `uiQueue` only on a state change (`WIFI_CONNECTING`, `WIFI_
 - While `Off`: just scan.
 - The scan is non-blocking (`esp_wifi_scan_start(NULL, false)`), read on scan done. The record list goes on the heap, not the task's stack. Loop over the records actually fetched: today's loop runs to the access-point count, which can exceed the 20 fetched.
 - Results go to `uiQueue` as today: one `SSID_DETECTED` each, then `WIFI_SCAN_COMPLETED`.
+- A scan that fails to start, or whose scan done hasn't come after 15 s, counts as done, and the controller carries on. *(Amended 2026-12-07, Jeff.)*
 
 **Connect:** stop whatever is in flight, set the new config, reset the waits, attempt at once.
 
