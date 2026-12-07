@@ -65,16 +65,16 @@ Jeff, 2026-12-07: "we should have native tests in this project where possible", 
 
 ## Acceptance criteria
 
-- [ ] `scripts/native-tests.sh` passes locally: 6 tests in suite `PanicSlot`, 0 failures.
-- [ ] Each test seen failing first: with `Request` temporarily returning `true` always, `SecondTapDoesNotAskForWakeUp` and `TwoThreadsNeverQueueTwoWakeUps` fail. With `Take` temporarily not emptying the slot, `TakeEmptiesTheSlot` fails. Mutants reverted.
-- [ ] `scripts/check-native-purity.sh` prints `lib_native purity OK`. With a temporary `#include <esp_log.h>` in `panic_slot.hpp` it exits 1 and names the line; reverted.
-- [ ] `./idf.sh build` passes, and `git status --porcelain` is clean afterwards (no `sdkconfig` or `dependencies.lock` change).
-- [ ] The app binary is unchanged in behavior: `build/main.bin`'s size is within a few bytes of `develop`'s, or the difference is explained.
-- [ ] `scripts/native-tests.sh` works from `main/` as well as the repo root.
-- [ ] clang-format 18.1.8 is clean on every new and changed C/C++ file (`scripts/check-format.sh origin/develop HEAD`).
-- [ ] On the PR, `Native unit tests` runs green alongside the other three checks.
-- [ ] CLAUDE.md, README (if applicable) and `PLAN.md` updated as in Task step 6.
-- [ ] Post-merge (Jeff): the `Native unit tests` branch-protection rule exists on `main`, `develop` and `release/*`.
+- [x] `scripts/native-tests.sh` passes locally: 6 tests in suite `PanicSlot`, 0 failures. (Nine since the final review: plus suite `NativeBuild`.)
+- [x] Each test seen failing first: with `Request` temporarily returning `true` always, `SecondTapDoesNotAskForWakeUp` and `TwoThreadsNeverQueueTwoWakeUps` fail. With `Take` temporarily not emptying the slot, `TakeEmptiesTheSlot` fails. Mutants reverted.
+- [x] `scripts/check-native-purity.sh` prints `lib_native purity OK`. With a temporary `#include <esp_log.h>` in `panic_slot.hpp` it exits 1 and names the line; reverted.
+- [x] `./idf.sh build` passes, and `git status --porcelain` is clean afterwards (no `sdkconfig` or `dependencies.lock` change).
+- [x] The app binary is unchanged in behavior: `build/main.bin`'s size is within a few bytes of `develop`'s, or the difference is explained. (The same size; the loaded code is identical, see the Rulings.)
+- [x] `scripts/native-tests.sh` works from `main/` as well as the repo root.
+- [x] clang-format 18.1.8 is clean on every new and changed C/C++ file (`scripts/check-format.sh origin/develop HEAD`).
+- [x] On the PR, `Native unit tests` runs green alongside the other three checks.
+- [x] CLAUDE.md, README (if applicable) and `PLAN.md` updated as in Task step 6.
+- [ ] Post-merge (Jeff): the `Native unit tests` branch-protection rule exists on `main`, `develop` and `release/*`. (Not yet on 2026-12-07: all three rules still list three checks.)
 
 ## Out of scope
 
@@ -105,8 +105,9 @@ Jeff, 2026-12-07: "we should have native tests in this project where possible", 
 - [x] Docs: `lib_native/README.md`, CLAUDE.md, README
 - [x] Final review (fresh reviewer, Opus) and its fixes
 - [x] QA: `.docs/qa/pr-validation.md` covers the native tests (new cases 11–17; case 4 now lists four checks). Each expected result was checked against real output. `.docs/qa/README.md` names the native tests
-- [ ] On GitHub: the PR's four checks; then Jeff adds the `Native unit tests` branch-protection rule
-- [ ] Done (on `develop` after the merge, as for T-006): task file to `completed/`, `PLAN.md` checkbox, Backlog's "host test target" item closed, Status and Log
+- [x] On GitHub: PR #5's four checks green on `f2e6f83`; merged as `313d281`
+- [ ] Jeff: the `Native unit tests` branch-protection rule (`main`, `develop`, `release/*`)
+- [x] Done (on `develop` after the merge, as for T-006): task file to `completed/`, `PLAN.md` checkbox, Backlog's "host test target" item closed, Status and Log
 
 **Rulings:**
 - cmake comes from `$CMAKE`, else `PATH`, else PlatformIO's `~/.platformio/packages/tool-cmake/bin/cmake` (ctest beside it). Jeff's host has g++ 13.3 but no cmake, and `check-format.sh` already falls back to PlatformIO's clang-format the same way. Cost if wrong: someone without either gets a clear `cmake not found` message.

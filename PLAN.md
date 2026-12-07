@@ -4,11 +4,14 @@ Workflow rules: `CLAUDE.md` (Workflow section). Rationale and templates: `.docs/
 
 ## Status
 
-Active:  WiFi that recovers by itself (A): designed and split into T-007–T-011 (§ WiFi that recovers by itself (A)). Release pipeline (C): T-001–T-003 done; T-004 held on purpose (Next)
-Now:     T-007 (native unit tests) implemented and reviewed on `feature/T-007-native-tests` (`b45522b`). Jeff: push it and open the PR; after its first run, add the `Native unit tests` branch-protection rule; rule on the purity-guard pattern (the task file's deferred minors). Jeff: rule on the slot-drain suggestion (Backlog, "A dropped panic has no modal"), and delete `ci/T-003-github-check` on GitHub (the local copy is gone)
-Next:    T-008 → T-009 → T-010 / T-011, then maybe B (UI speed). The first `develop` → `main` merge, which publishes `v1.0.0-RC.1` and closes T-004, waits until A lands (Jeff, 2026-12-05). Jeff also rules on the release guards (Backlog)
+Active:  WiFi that recovers by itself (A): T-007 done; T-008–T-011 to go (§ WiFi that recovers by itself (A)). Release pipeline (C): T-001–T-003 done; T-004 held on purpose (Next)
+Now:     T-008 (reconnect rules in pure code), in its own session. Jeff:
+         - add `Native unit tests` to the branch-protection rules on `main`, `develop` and `release/*` (each still lists three checks);
+         - rule on the purity-guard pattern (T-007's deferred minors) and on the checkout-path `sdkconfig` order (Backlog);
+         - rule on the slot-drain suggestion (Backlog, "A dropped panic has no modal"), and delete `ci/T-003-github-check` on GitHub (the local copy is gone)
+Next:    T-009 → T-010 / T-011, then maybe B (UI speed). The first `develop` → `main` merge, which publishes `v1.0.0-RC.1` and closes T-004, waits until A lands (Jeff, 2026-12-05). Jeff also rules on the release guards (Backlog)
 Blocked: none (`develop` is pushed and protected like AstrOs.ESP's)
-Last:    2026-12-07: T-007 implemented and reviewed (native tests 9/9, firmware app the same size). Project A designed with Jeff (spec approved) and split into T-007–T-011; native unit tests adopted, like AstrOs.ESP's. Earlier: T-006 done (PR #4)
+Last:    2026-12-07: T-007 done (PR #5, merged as `313d281`). Native unit tests run on the host and in CI. Earlier the same day, project A was designed with Jeff and split into T-007–T-011. Before that, T-006 done (PR #4)
 
 ## Release pipeline (C)
 
@@ -57,7 +60,7 @@ Spec: `.docs/specs/20261206-2129-wifi-reconnect-and-failure-messages-design.md` 
 4. **Boot re-saving the credentials,** which would reset `wifiProven` on every power-on: T-010 case 9 (a single `wifiProven stored`) and its code-read criterion.
 5. **A failed sync** (401, 500, timeout) **overwriting `scripts.json`:** T-011 `SyncSavesOnlyOn2xx` and case 16.
 
-- [ ] **T-007**: Run native unit tests for pure firmware logic, like AstrOs.ESP (`.docs/tasks/T-007-native-tests.md`, branch `feature/T-007-native-tests`). Once its PR has run, Jeff adds the `Native unit tests` branch-protection rule
+- [x] **T-007**: Run native unit tests for pure firmware logic, like AstrOs.ESP (`.docs/tasks/completed/T-007-native-tests.md`). Done 2026-12-07: PR #5, merged as `313d281`. Jeff still adds the `Native unit tests` branch-protection rule
 - [ ] **T-008**: Decide WiFi reconnects in pure code, pinned by native tests (`.docs/tasks/T-008-reconnect-rules.md`)
 - [ ] **T-009**: Retry WiFi forever from a controller task that owns the WiFi state (`.docs/tasks/T-009-wifi-controller-task.md`)
 - [ ] **T-010**: Stop on a wrong WiFi password, remembering which passwords have worked (`.docs/tasks/T-010-wifi-proven-key.md`)
@@ -130,7 +133,7 @@ Jeff's list (2026-12-05), not necessarily in this order. Each gets a seam-discov
 - **`sendToUiQueue` takes `char *`,** so every string literal passed to it warns (`-Wwrite-strings`). `const char *` would clear them. Fits E.
 - **For AstrOs.Server, not here** (T-005 review): `/panicStop` answers 200 after the serial link drops (only a skipped serial setup gives 503), so the Screen shows `Panic stop sent` though nothing reached the droid. Jeff to carry it to AstrOs.Server's backlog.
 - **Write down the Screen↔Server HTTP contract as a spec:** `GET /api/remotecontrolsync`, `GET /api/remotecontrol?id=…`, the `x-token` header (the panic route had already drifted: § Panic Stop and Clear Panic). A design-and-pin task, coordinated with AstrOs.Server's `PLAN.md` (not on A's path: A changes no request).
-- **A host test target for pure firmware logic:** T-007 builds it (native unit tests, like AstrOs.ESP's). Script JSON parsing stays a later candidate: it needs cJSON on the host.
+- **Script JSON parsing as a PURE lib:** a later `lib_native/` candidate. It needs cJSON on the host (the native tests themselves arrived with T-007).
 - **A VS Code dev container** on the same `espressif/idf:v5.2.2` image (design: deferred, not rejected).
 - **A browser flasher** (ESP Web Tools on GitHub Pages, as in AstrOs.ESP's CI design, Phase 4).
 - **CMake project name `main`:** it names `build/main.bin` and the app descriptor's `project_name`. D may want a real name.
@@ -165,6 +168,19 @@ Spec: `.docs/specs/20261205-1908-panic-stop-and-clear-design.md` (approved 2026-
   - From T-005's review: two front-sends run in reverse order, so a leftover Clear could run after a later Panic and end cleared. Jeff, 2026-12-06: the last tap wins (`PanicSlot` and a single wake-up; CLAUDE.md's Panic button rule)
 
 ## Log
+
+- 2026-12-07: T-007 done (PR #5, merged as `313d281`); native unit tests run on the host and in CI
+  - `lib_native/` holds the PURE libs. They are built as ESP-IDF components, and for the host by `test/` (googletest v1.17.0)
+  - New scripts: `scripts/native-tests.sh` and `scripts/check-native-purity.sh`. PR validation's fourth job is `Native unit tests`
+  - `PanicSlot` moved unchanged into `lib_native/AstrOsPanicSlot`, with six tests; four mutants were caught
+  - No bench walk: `develop` and the branch load identical code (14 of 15 ELF sections; the app descriptor differs only in the version and build time)
+  - Fresh review, two fixes:
+    - the host build allowed exceptions, RTTI and signed `char`; suite `NativeBuild` now pins the firmware's flags;
+    - the cmake minimum is now 3.24.
+
+    Minors in the task file
+  - QA: `.docs/qa/pr-validation.md` cases 11–17. The review had set the plan aside; corrected after the PR opened
+  - Found: `sdkconfig`'s menu order depends on the checkout path (Backlog; CLAUDE.md corrected)
 
 - 2026-12-07: Project A designed with Jeff and split into T-007–T-011, no code change (§ WiFi that recovers by itself (A))
   - Jeff's rulings:
