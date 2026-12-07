@@ -4,13 +4,13 @@ Workflow rules: `CLAUDE.md` (Workflow section). Rationale and templates: `.docs/
 
 ## Status
 
-Active:  WiFi that recovers by itself (A): T-007 done; T-008–T-011 to go (§ WiFi that recovers by itself (A)). Release pipeline (C): T-001–T-003 done; T-004 held on purpose (Next)
-Now:     T-008 (reconnect rules in pure code), in its own session. Jeff:
+Active:  WiFi that recovers by itself (A): T-007 and T-008 done; T-009–T-011 to go (§ WiFi that recovers by itself (A)). Release pipeline (C): T-001–T-003 done; T-004 held on purpose (Next)
+Now:     T-009 (the WiFi controller task), in its own session; start from its task file's "Notes from T-008's review". Jeff:
          - rule on the purity-guard pattern (T-007's deferred minors) and on the checkout-path `sdkconfig` order (Backlog);
          - rule on the slot-drain suggestion (Backlog, "A dropped panic has no modal"), and delete `ci/T-003-github-check` on GitHub (the local copy is gone)
-Next:    T-009 → T-010 / T-011, then maybe B (UI speed). The first `develop` → `main` merge, which publishes `v1.0.0-RC.1` and closes T-004, waits until A lands (Jeff, 2026-12-05). Jeff also rules on the release guards (Backlog)
+Next:    T-010 / T-011, then maybe B (UI speed). The first `develop` → `main` merge, which publishes `v1.0.0-RC.1` and closes T-004, waits until A lands (Jeff, 2026-12-05). Jeff also rules on the release guards (Backlog)
 Blocked: none (`develop` is pushed and protected like AstrOs.ESP's)
-Last:    2026-12-07: T-007 done (PR #5, merged as `313d281`). Native unit tests run on the host and in CI. Earlier the same day, project A was designed with Jeff and split into T-007–T-011. Before that, T-006 done (PR #4)
+Last:    2026-12-07: T-008 done (PR #6, merged as `c8e4ab5`). Every WiFi reconnect decision is pure code with 51 native tests, plus guard timers at Jeff's ruling. Earlier the same day, T-007 done (PR #5), and project A designed and split into T-007–T-011
 
 ## Release pipeline (C)
 
@@ -60,7 +60,7 @@ Spec: `.docs/specs/20261206-2129-wifi-reconnect-and-failure-messages-design.md` 
 5. **A failed sync** (401, 500, timeout) **overwriting `scripts.json`:** T-011 `SyncSavesOnlyOn2xx` and case 16.
 
 - [x] **T-007**: Run native unit tests for pure firmware logic, like AstrOs.ESP (`.docs/tasks/completed/T-007-native-tests.md`). Done 2026-12-07: PR #5, merged as `313d281`. `Native unit tests` is a required check on `main`, `develop` and `release/*`
-- [ ] **T-008**: Decide WiFi reconnects in pure code, pinned by native tests (`.docs/tasks/T-008-reconnect-rules.md`)
+- [x] **T-008**: Decide WiFi reconnects in pure code, pinned by native tests (`.docs/tasks/completed/T-008-reconnect-rules.md`). Done 2026-12-07: PR #6, merged as `c8e4ab5`. Contract amended by Jeff: guard timers on `Disconnect` and `Scan`
 - [ ] **T-009**: Retry WiFi forever from a controller task that owns the WiFi state (`.docs/tasks/T-009-wifi-controller-task.md`)
 - [ ] **T-010**: Stop on a wrong WiFi password, remembering which passwords have worked (`.docs/tasks/T-010-wifi-proven-key.md`)
 - [ ] **T-011**: Name the cause when a press fails, and keep the buttons when a sync fails (`.docs/tasks/T-011-failure-messages.md`); can swap with T-010
@@ -167,6 +167,17 @@ Spec: `.docs/specs/20261205-1908-panic-stop-and-clear-design.md` (approved 2026-
   - From T-005's review: two front-sends run in reverse order, so a leftover Clear could run after a later Panic and end cleared. Jeff, 2026-12-06: the last tap wins (`PanicSlot` and a single wake-up; CLAUDE.md's Panic button rule)
 
 ## Log
+
+- 2026-12-07: T-008 done (PR #6, merged as `c8e4ab5`); every WiFi reconnect decision is pure code, pinned by native tests
+  - `lib_native/AstrOsWifiReconnect`: `WifiReconnect`, events in, actions out. Compiled in, unused until T-009 (`main.bin` unchanged)
+  - 51 tests in suite `WifiReconnect` (60 with T-007's), built in five test-first slices. Each test that passed on arrival caught a mutant
+  - Fresh review ("with fixes", no Critical):
+    - five tests now pin rules the task named but no test covered, including T-010's Connect press from a proven network;
+    - a failed scan start, or a lost disconnect or scan-done event, could strand the rules until a reboot.
+  - Jeff's ruling: guard timers now. 5 s on the Screen's own disconnects, 15 s on scans; a failed scan start feeds `OnScanDone()`. T-008's Contract, T-009's and the spec are amended. `ConnectingAlwaysHasATimerThatMovesItOn` pins it over 2,000 random event sequences
+  - T-009's task file gains the review's bench items (a disconnect on an idle station, a connect while joined, scan-start failures) and wiring notes
+  - QA: `pr-validation.md` case 11 holds the one test count (60). No device walk: the lib is unused until T-009
+  - Rulings and deferred minors in the task file
 
 - 2026-12-07: T-007 done (PR #5, merged as `313d281`); native unit tests run on the host and in CI
   - `lib_native/` holds the PURE libs. They are built as ESP-IDF components, and for the host by `test/` (googletest v1.17.0)

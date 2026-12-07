@@ -1,6 +1,6 @@
 # T-008: Decide WiFi reconnects in pure code, pinned by native tests
 
-<!-- File: .docs/tasks/T-008-reconnect-rules.md. Branch: feature/T-008-reconnect-rules. PR title: "T-008: Decide WiFi reconnects in pure code, pinned by native tests".
+<!-- File: .docs/tasks/completed/T-008-reconnect-rules.md. Branch: feature/T-008-reconnect-rules. PR title: "T-008: Decide WiFi reconnects in pure code, pinned by native tests".
      Everything above "Implementation checklist" is written and committed BEFORE implementation code.
      Sizing rules and rationale: .docs/agentic-workflow.md §1. -->
 
@@ -138,13 +138,13 @@ public:
 
 ## Acceptance criteria
 
-- [ ] Every test above exists in suite `WifiReconnect`, was seen failing before its code, and passes: `scripts/native-tests.sh` reports 0 failures (T-007's `PanicSlot` tests included).
-- [ ] `scripts/check-native-purity.sh` prints `lib_native purity OK`.
-- [ ] The header declares exactly the Contract's names and types (T-009 and T-010 compile against them).
-- [ ] `./idf.sh build` passes with the lib compiled in, and `git status --porcelain` is clean afterwards.
-- [ ] clang-format 18.1.8 clean on the new files.
-- [ ] The lib's `README.md` states the carry-out rules.
-- [ ] The PR's four checks pass.
+- [x] Every test above exists in suite `WifiReconnect`, was seen failing before its code, and passes: `scripts/native-tests.sh` reports 0 failures (T-007's `PanicSlot` tests included).
+- [x] `scripts/check-native-purity.sh` prints `lib_native purity OK`.
+- [x] The header declares exactly the Contract's names and types (T-009 and T-010 compile against them).
+- [x] `./idf.sh build` passes with the lib compiled in, and `git status --porcelain` is clean afterwards.
+- [x] clang-format 18.1.8 clean on the new files.
+- [x] The lib's `README.md` states the carry-out rules.
+- [x] The PR's four checks pass.
 
 ## Out of scope
 
@@ -175,8 +175,8 @@ public:
 - [x] `./idf.sh build` and `git status --porcelain`; purity; clang-format
 - [x] Final review (fresh reviewer, Opus; "with fixes") and its in-scope fixes
 - [x] Guard timers on `Disconnect` and `Scan`, and the failed-scan rule (Contract amended by Jeff, 2026-12-07)
-- [ ] On GitHub: the PR's four checks
-- [ ] Done (on `develop` after the merge): task file to `completed/`, `PLAN.md` checkbox, Status and Log
+- [x] On GitHub: PR #6's four checks green on `440d550` (60 native tests in CI); merged as `c8e4ab5`
+- [x] Done (on `develop` after the merge, as for T-007): task file to `completed/`, `PLAN.md` checkbox, Status and Log
 
 **Rulings** (builder decisions the task leaves open; each pinned by a test):
 - **Seven tests beyond the task's 32**, plus twelve more from the final review (below), so the count is 51, plus T-007's nine, making 60. They pin event/phase pairs the task leaves open, which T-009 will feed:
