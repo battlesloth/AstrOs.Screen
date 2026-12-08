@@ -36,6 +36,10 @@ This task adds that key, gives boot and the Connect press separate paths, and fi
     - Read by `void unpackCredentials(const char *packed, std::string &ssid, std::string &password)`, which truncates the SSID to 32 bytes and the password to 64.
     - Both live in `lib_native/AstrOsWifiCredentials/include/wifi_credentials.hpp`.
 
+## Notes from T-009's review (2026-12-07)
+
+- **Connect with no network selected:** an empty dropdown gives an empty SSID. `wifiTask` saves it, and since T-009 every retry fails at `esp_wifi_connect()` (`ESP_ERR_WIFI_SSID`), so the Screen sits amber until a network is picked. Before T-009 the press did nothing. The Connect path this task rewrites can refuse an empty SSID.
+
 ## Task
 
 1. **NVS** (`main/storage/`): `nvsSaveServiceConfig` also sets `wifiProven` to `0` before its commit. Add `nvsLoadWifiProven`/`nvsSaveWifiProven` and the two storage-manager methods above. `nvsClearServiceConfig` erases `wifiProven`, tolerating `ESP_ERR_NVS_NOT_FOUND`.

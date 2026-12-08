@@ -77,19 +77,19 @@ This task gives `WifiController` its own task and queue (the design's approach C
 
 ## Acceptance criteria
 
-- [ ] `./idf.sh build` passes, and `git status --porcelain` is clean afterwards.
-- [ ] `scripts/native-tests.sh` and `scripts/check-native-purity.sh` pass.
-- [ ] The event handler only copies and sends (no `esp_wifi_*` call, no `uiQueue` send, no blocking).
-- [ ] No new `portMAX_DELAY` (CLAUDE.md's count of 15 holds).
-- [ ] **Bench (Jeff), design § QA case 1, boot before the access point:** green within about 15 s of the hotspot returning, with no press.
-- [ ] **Bench, case 2, long drop:** amber within a few seconds of the drop, green within about 15 s of the return.
-- [ ] **Bench, case 4, a press while amber:** "Not connected to wifi" at once, and the log shows no `Sending script command`.
-- [ ] **Bench, case 6, scan while connected:** the list fills and the button stays green; a script press right after works.
-- [ ] **Bench, case 7, scan while amber:** the list fills; it rejoins when the hotspot returns.
-- [ ] **Bench, case 8, ten-minute outage:** rejoins within about 15 s of the return, with no `Wifi Controller Task Stack HWM` warning, and the waits in the log settle at 10 s.
-- [ ] **Bench, case 9, proven across a reboot:** Connect, reboot with the hotspot off, amber and retrying, green when it returns.
-- [ ] The panic-state polls pause while amber and resume on rejoin. During case 2's outage, at most one `Panic state check failed` appears (a check already in flight at the drop).
-- [ ] CLAUDE.md and `.docs/qa/server-connection.md` updated.
+- [x] `./idf.sh build` passes, and `git status --porcelain` is clean afterwards.
+- [x] `scripts/native-tests.sh` and `scripts/check-native-purity.sh` pass.
+- [x] The event handler only copies and sends (no `esp_wifi_*` call, no `uiQueue` send, no blocking).
+- [x] No new `portMAX_DELAY` (CLAUDE.md's count of 15 holds).
+- [x] **Bench (Jeff), design § QA case 1, boot before the access point:** green within about 15 s of the hotspot returning, with no press.
+- [x] **Bench, case 2, long drop:** amber within a few seconds of the drop, green within about 15 s of the return. *(Bench: 20–26 s after the hotspot came on, because the hotspot refused joins for about 13 s; green came 1.3 s after the first join it accepted. Cases 1, 7 and 8 returned within 15 s. See **Bench**.)*
+- [x] **Bench, case 4, a press while amber:** "Not connected to wifi" at once, and the log shows no `Sending script command`.
+- [x] **Bench, case 6, scan while connected:** the list fills and the button stays green; a script press right after works.
+- [x] **Bench, case 7, scan while amber:** the list fills; it rejoins when the hotspot returns.
+- [x] **Bench, case 8, ten-minute outage:** rejoins within about 15 s of the return, with no `Wifi Controller Task Stack HWM` warning, and the waits in the log settle at 10 s.
+- [x] **Bench, case 9, proven across a reboot:** Connect, reboot with the hotspot off, amber and retrying, green when it returns. *(Covered by case 1's run: the hotspot was already the saved network, and until T-010 both cases take the same boot path.)*
+- [x] The panic-state polls pause while amber and resume on rejoin. During case 2's outage, no `Panic state check failed` comes later than 2 s after the controller's `WiFi connecting` (the checks' timeout), until the rejoin. Before that line, one or two may appear: checks sent before the Screen noticed the drop, which a beacon timeout takes about 6 s to report. *(Amended 2026-12-07 after the final review, before the bench: "at most one during the outage" would fail a correct build about one run in five, since the 5 s poll can send twice in that window.)*
+- [x] CLAUDE.md and `.docs/qa/server-connection.md` updated.
 
 ## Out of scope
 
@@ -108,4 +108,59 @@ This task gives `WifiController` its own task and queue (the design's approach C
 
 <!-- Added when work STARTS, not at authoring time. Check off + commit as work proceeds. -->
 
-- [ ]
+- [x] Branch `feature/T-009-wifi-controller-task` off `develop` at `083b11c`
+- [x] The controller (`main/wifi_controller/`): queue, event handler, timer, task loop carrying out T-008's actions, scan, Connect command, reason `static_assert`s; the old API removed
+- [x] `main.cpp`: `wifiControllerTask` created after `Init`; `LinkState()` replaces `isWifiConnected`; `Scan()` and `Connect(ssid, pass, true)`
+- [x] `./idf.sh build` and `git status --porcelain`; native tests; purity; clang-format; the `portMAX_DELAY` count
+- [x] CLAUDE.md § Architecture; `.docs/qa/server-connection.md` (design § QA cases 1–4 and 6–9)
+- [x] Bench (Jeff): cases 1, 2, 4, 6, 7, 8 and 9, and the panic-poll criterion, with drop, return and green times
+- [x] Bench: the three ESP-IDF behaviors from T-008's review, recorded
+- [x] Final review (fresh reviewer, Opus) and its fixes
+- [ ] On GitHub: the PR's four checks green; merged
+- [ ] Done (on `develop` after the merge, as for T-007 and T-008): task file to `completed/`, `PLAN.md` checkbox, Status and Log
+
+**Rulings** (builder decisions the task leaves open; the final reviewer let each stand):
+- **The timer's token is set on the timer service.** `xTimerPendFunctionCall(vTimerSetTimerID)` is queued between `xTimerStop` and `xTimerChangePeriod`. ESP-IDF 5.2.2's timer service runs an expiry that's due before its queued commands. The stop takes the timer off the active list before the ID changes, so no expiry can post a token it wasn't started with. Cost if wrong: one more timer command per start.
+- **A got IP while `Connected` re-posts `WIFI_CONNECTED` only when its gateway changed,** so `httpClient` follows a DHCP change. Cost if wrong: one extra green repaint and panic check.
+- **`Scan()` posts `WIFI_SCAN_COMPLETED` itself when its command can't be queued,** so the spinner stops. Cost if wrong: none.
+- **A got IP the rules ignore is logged as a warning** (`Got IP outside an attempt: ignored`), for the bench. Cost: a log line.
+- **No new PURE lib for the carry-out bookkeeping** (scan guard, config once per command, chaining): the spec puts T-009's wiring on the bench, and extracting a port interface mid-task would be an architectural change. Cost if wrong: that bookkeeping is checked by the bench and review only. A Backlog candidate.
+- **The attempt's 30 s timer keeps running after a join,** as the carry-out rules say (stop only before a step); it fires and is ignored as stale. Cost: one `Timer N fired` line per join.
+- **`esp_wifi_set_config` failing counts as a failed connect call,** and the config stays pending for the next attempt. Cost if wrong: none; it retries.
+- **No `rssi` in the queue item:** the task file lists the fields, the spec mentions `rssi`. Cost: `rssi` absent from the failure log.
+
+**Results** (before the bench):
+- `./idf.sh build` passes, with no warnings from the controller (a full build in a second checkout shows none either). `main.bin` is 1,785,728 bytes (T-008: 1,778,080), 15% of the partition free. `git status` is clean afterwards. `App version: 1.0.0-dev.114`.
+- `scripts/native-tests.sh` 60/60; purity OK; `check-format.sh origin/develop HEAD` clean.
+- `portMAX_DELAY`: 15 in `main.cpp`, 0 in the controller.
+
+**Final review** (a fresh reviewer, on Opus; "with fixes", no Critical, no code defect). It checked the carry-out, the token handling and the scan guard against ESP-IDF 5.2.2's `timers.c` and the WiFi guide.
+- **Fixed (Important):** the panic-poll criterion. "At most one failure during the outage" would fail a correct build about one run in five: until the beacon timeout is reported (about 6 s) the 5 s poll still runs, and two checks can fall in that window. Amended above, before the bench, to count from `WiFi connecting`. The QA plan's line also named the wrong source (the HTTP client logs it).
+- **Carried to later tasks:** an empty SSID retrying amber forever (T-010's notes); `LinkState()` ahead of `httpClient`'s gateway (T-011's notes).
+- **Deferred minors:**
+  - CLAUDE.md says the `WIFI_*` messages go only on a state change; `WIFI_CONNECTED` also goes on a gateway change.
+  - The QA plan's "Got IP outside an attempt" note guesses the outcome; the probe's connect-while-joined result settles it.
+  - If `xTimerStop` fails to queue but the token's pended call succeeds, an old expiry can carry the new token (one early step, logged).
+  - A timer item lost to a full controller queue strands the rules until a press (hardening: an atomic token picked up on `Run()`'s 1 s timeout).
+  - A failed `Connect()` post only logs.
+  - `rssi` isn't logged with a disconnect.
+- **Declined to judge, ruled:** the empty password is not a defect (`"ssid:"` splits into two parts); got IP while waiting stays ignored pending the probe; the rest are pre-existing or later tasks' (`httpClient`'s string race, `onWifiScan`'s failed send, the API key in the log, duplicate SSIDs, unchecked `xTaskCreate`, the wording).
+
+
+**Bench** (Jeff, 2026-12-07, `1.0.0-dev.116`, with `monitor --timestamps` captured by the agent). The Screen was on a phone hotspot (2.4 GHz). The laptop stayed on the usual WiFi, its only uplink, so every panic check on the hotspot failed (`ESP_ERR_HTTP_CONNECT`); that makes the poll criterion stricter. Case 6 ran last, on the usual network, with the Server.
+- **Probe build** (`dev.114` plus logging, never committed): the three behaviors from T-008's review.
+  - `esp_wifi_disconnect()` on an idle station: `ESP_OK`, and no `STA_DISCONNECTED`.
+  - `esp_wifi_connect()` while joined: `ESP_OK`, no event, the link unaffected. So ESP-IDF joins only when the controller asks, and a `Got IP outside an attempt` needs a lost queue item; the next attempt's 30 s limit clears it.
+  - `esp_wifi_scan_start()`: `ESP_ERR_WIFI_STATE` during a join attempt. While idle it succeeds; a second call while scanning also succeeds, aborting the first scan (whose `SCAN_DONE` comes at once).
+- **Also measured:**
+  - `esp_wifi_disconnect()` during a join attempt, before association, also posts no event (case 7). So every scan pressed during an attempt waits the 5 s disconnect guard, and the spinner runs about 7.5 s. While joined, it posts `reason 8` at once (case 6's Connect press). Avoiding the 5 s would change T-008's rules; a Backlog candidate.
+  - A phone hotspot can be seen before it lets anyone join: in case 2 it refused two joins (`reason 203`, `205`) over about 13 s.
+  - `Lost IP` repeats every ~124 s through a long outage (five in case 8). ESP-IDF restarts its 120 s timer at the first failed attempt after each notice. The rules ignore it each time.
+- **Baseline** (boot, hotspot up): green 1.2 s after `Connect`.
+- **Case 1, which covers case 9:** booted with the hotspot off. The waits ran 1000, 2000, 4000, 8000, then 10000 ms, with `reason 201` about 2.4 s after each `Joining`, and no `WiFi off`. After 60 s the hotspot came on; green 5–11 s later, at the next retry, with no press.
+- **Cases 2 and 4:** `reason 200` and amber about 6 s after the hotspot went off. Three presses while amber: a modal for each, and no `Syncing scripts`, `Sending script command` or `Sending panic stop`. The last `Panic state check failed` came 2 s before `WiFi connecting`, and none came until the rejoin; then a check every 5 s again. Green 20–26 s after the hotspot came on: it refused joins for about 13 s, and green came 1.3 s after the first join it accepted.
+- **Case 6:** a Connect press to the usual network while joined to the hotspot gave `WiFi connecting`, `Disconnecting: ESP_OK`, `Disconnected, reason 8`, `Joining`, then green 4.5 s later (DHCP). Scan while green: `Scanning` with no `Disconnecting` and no amber, six networks listed. A script right after: `Sending script command`, 200.
+- **Case 7:** a scan during a wait started at once (5 networks), then `Joining` at once and the waits restarted at 1000 ms. Two scans in the attempt right after a scan: `Disconnecting: ESP_OK`, the 5 s guard, then `Scanning` (see above). Green 3 s after the hotspot came on.
+- **Case 8:** the waits settled at 10000 ms (48 in a row). Five `Lost IP`, each changing nothing (no `Disconnecting`). No panic check while amber. Green 2 s after the first attempt that could see the hotspot, at most 14 s after it reappeared.
+- **Whole run:** no `Wifi Controller Task Stack HWM`, `Timer start failed`, `Timer stop failed`, `Controller queue full`, `Got IP outside an attempt` or scan-guard line, and no crash. The expected stale timers fired and did nothing: each attempt's 30 s limit after a join, and the scan's 15 s guard after a scan while connected.
+- **Seen again (pre-existing):** `sendNotConnectedMessage` copies 24 bytes from a 22-byte string. It's already in the Backlog, and T-011 removes the function.

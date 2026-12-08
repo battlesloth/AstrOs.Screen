@@ -36,6 +36,10 @@ bool shouldSaveSync(RequestOutcome outcome, int status);
 std::string panicFailureMessage(const char *action, int status);
 ```
 
+## Notes from T-009's review (2026-12-07)
+
+- **`LinkState()` can read `Connected` before `httpClient` has the gateway.** The controller stores the state, then posts `WIFI_CONNECTED`, and `uiUpdateTask` calls `SetGateway`. A press or poll in that window (milliseconds) goes to the old gateway, or to an empty one on the first join in Server-as-access-point mode. If the `WIFI_CONNECTED` post itself is dropped (`uiQueue` full for 500 ms), the gateway never arrives. Since this task has `httpClient` read `LinkState()`, a `WifiController::Gateway()` accessor (an atomic `uint32_t`, stored with the state) would close both.
+
 ## Task
 
 1. **The lib** `lib_native/AstrOsRequestMessages/` (`include/`, `src/`, `CMakeLists.txt` requiring `AstrOsWifiReconnect`, `README.md`). The exact texts, where `<ip>` is the `ip` argument:
