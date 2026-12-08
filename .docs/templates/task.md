@@ -12,7 +12,8 @@
 
 <!-- Interfaces this task touches but must not alter: the HTTP sync / script-trigger contract with
      AstrOs.Server (GET /api/remotecontrolsync, GET /api/remotecontrol?id=…, x-token header),
-     NVS layouts on Screens already in the field (svc_config_t, API key, host, use-gateway),
+     NVS layouts on Screens already in the field (svc_config_t, wifiProven, API key, host,
+     use-gateway),
      the partition table, release artifact names, the LVGL lock rule (every LVGL call holds
      xGuiSemaphore), generated UI in main/ui/ (change it in SquareLine, not by hand).
      If a contract this task needs doesn't exist yet, STOP — designing it is its own task.
