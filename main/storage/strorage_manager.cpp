@@ -88,6 +88,16 @@ bool AstrOsStorageManager::clearServiceConfig()
     return nvsClearServiceConfig();
 }
 
+bool AstrOsStorageManager::loadWifiProven()
+{
+    return nvsLoadWifiProven();
+}
+
+bool AstrOsStorageManager::saveWifiProven()
+{
+    return nvsSaveWifiProven();
+}
+
 bool AstrOsStorageManager::saveApiKey(const char *apiKey)
 {
     return nvsSaveApiKey(apiKey);
