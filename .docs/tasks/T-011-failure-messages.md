@@ -122,6 +122,7 @@ std::string panicFailureMessage(const char *action, int status);
 - [ ] **Bench, case 16:** a wrong API key gives the 401 text on a script press and `Sync failed: the Server refused…` on Sync. The buttons keep their names, and still do after a reboot.
 - [ ] **Bench, case 17:** cases 14–16 each show exactly one modal.
 - [ ] **Bench, case 18:** with a dead server IP and three scripts queued, turn the hotspot off. Once amber, the queued presses each say `WiFi is reconnecting…`, and none fires after the rejoin.
+- [ ] **Bench, case 19 (from the final review):** a sync whose body stops short of its `Content-Length` gives `Sync failed: the Server at <ip> didn't answer`, and the buttons keep their names after a reboot.
 - [ ] **Bench, `panic-stop.md` case 1 (regression):** Panic Stop and Clear Panic still show `Panic stop sent` and `Panic cleared`.
 - [x] QA plans and `PLAN.md` Backlog updated.
 
@@ -149,5 +150,30 @@ std::string panicFailureMessage(const char *action, int status);
 - [x] `main.cpp`: `refusedMessage` at press time and at dequeue; `sendNotConnectedMessage` removed
 - [x] Checks: native tests, purity, `./idf.sh build`, clean `git status`, `check-format.sh`, the `sendToUiQueue` and `SetGateway` greps (2026-12-08: 77/77 native, 12 in `RequestMessages`; 49/49 script tests; build exit 0, tree clean; format clean; no `SetGateway`; no `sendToUiQueue` in a handler)
 - [x] Docs: `server-connection.md` (case 4, cases 5 and 14–18), `panic-stop.md`, `lib_native/README.md`, CLAUDE.md (`httpclient/` row, the gateway), `PLAN.md` Backlog
-- [ ] Fresh review of the whole branch
-- [ ] Bench (Jeff): cases 4, 5, 14–18, `panic-stop.md` case 1
+- [x] Fresh review of the whole branch (Opus) and its fix
+- [ ] Bench (Jeff): cases 4, 5, 14–19, `panic-stop.md` case 1
+- [ ] On GitHub: the PR's four checks green; merged
+- [ ] Done (on `develop` after the merge): task file to `completed/`, `PLAN.md` checkbox, Status and Log
+
+**Rulings** (builder decisions the task leaves open):
+- **The purity fix anchors the directive to its line:** a commented-out `// #include <esp_…>` no longer trips it; the preprocessor reads directives only at line start. Cost if wrong: a `/* */` block hiding an include at line start still trips it (conservative).
+- **`panicFailureMessage` moved in the lib's commit,** so every commit links with one definition. Cost if wrong: none.
+- **Extra boundary cases inside the named tests:** Script 299 and a 204 after a drop succeed; 199 and Sync 300 are errors; `OtherError` ignores WiFi being Off. They pin "outside 200–299" and that `Sent`/`OtherError` ignore `stateAfter`.
+- **`httpScriptHandler` and `httpPanicHandler` became one `httpLogHandler`:** without its posts the script handler was the panic one. Cost if wrong: a name.
+- **The sync handler's no-`user_data` branch went with its `ON_FINISH` post:** its `calloc`'d buffer only fed that dead post. Cost if wrong: a future caller without `user_data` would crash (`SendSyncRequest` is the only caller).
+- **The `esp_tls` last-error logging and two unused includes went:** `classifyHttpError` logs every failure's name. Cost if wrong: one fewer TLS diagnostic on a plain-HTTP client.
+- **One helper, `refuseUnlessConnected(kind)`,** serves the three press sites and the three dequeue sites.
+- **`panic-stop.md` cases 9 and 17 brought up to T-009** (amber while retrying, no "gives up after five tries"): their refusal texts depend on amber or red. Docs only.
+- **A sync body cut short of its `Content-Length` counts as `NoReply`** (from the final review): the wiring in `SendSyncRequest`, not a new lib function, so the Contract's header is unchanged, and only when a length was declared (ESP-IDF stores "none" as -1). Cost if wrong: one commit to revert if Jeff prefers it Backlogged.
+
+**Results** (before the bench):
+- `scripts/native-tests.sh` 77/77 (12 new `RequestMessages` tests, each seen failing against stubs first); script unittests 49/49 (6 new purity tests, 11 failing cases seen first); purity OK; `check-format.sh origin/develop HEAD` clean.
+- `./idf.sh build` passes with no new warnings; `main.bin` 1,787,168 bytes (T-010: 1,786,816), 15% free; `git status` clean afterwards.
+- Code reads: no `sendToUiQueue` inside an HTTP event handler; `grep -rn SetGateway main/` finds nothing.
+- ESP-IDF 5.2.2's source, read for the mapping: a blocking client's header timeout returns `ESP_ERR_HTTP_EAGAIN` (case 15's log), a FIN before the reply `CONNECTION_CLOSED`, and a body read that stops short still returns `ESP_OK` (the final review's fix).
+
+**Final review** (a fresh reviewer, on Opus; "with fixes", no Critical, one Important):
+- **Fixed:** a 200 whose body stopped short (a timeout or a close mid-body) was saved, since `esp_http_client_perform()` returns `ESP_OK`: every button "None", the 401 symptom again. `SendSyncRequest` now passes it as `NoReply` (`Sync failed: the Server at <ip> didn't answer`). Bench case 19 reproduces it with a laptop server that sends `Content-Length: 1000` and 11 bytes.
+- **To the Backlog:** an SD save failure's modal overwritten by `Sync Complete` (pre-existing); `LoadScript`'s unchecked `valuestring` (pre-existing), under the script-parsing item.
+- **Deferred minors:** a sync refused at dequeue logs nothing (script logs INFO, panic WARN); `httpSyncHandler` has no `user_data` null check; the purity pattern misses `esp32s3/`, `rom/`, `xtensa/`, `lv_conf.h` and `#include_next` (the host build fails on them anyway); the lib README links this file's `completed/` path, which exists once it moves.
+- **Declined to judge, ruled:** each predates T-011 or is as designed: the 2 KB limit, the API key logs and the string race (Backlog); the full-screen modal (B); a 2xx with an empty or chunked body shows `Sync Complete` with nothing saved (the Server sends `Content-Length`); a press or a modal dropped on a full queue; a panic-state check after a panic POST across a drop (2 s, silent); `SetApiKey` before `Init`; the beacon-timeout limit (documented).
