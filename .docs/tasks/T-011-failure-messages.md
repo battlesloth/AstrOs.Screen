@@ -16,6 +16,7 @@ Every failure shows the same "Failed to send script command", whether WiFi is do
 - **The Server HTTP contract:** the same requests, headers and timeouts (`GET /api/remotecontrolsync`, `GET /api/remotecontrol?id=…`, `POST /api/panicStop`, `POST /api/panicClear`, `GET /api/panicState`, `x-token`).
 - **From T-008:** `WifiLinkState` (`wifi_reconnect.hpp`).
 - **From T-009:** `WifiLinkState WifiController::LinkState() const`.
+- **Adds to T-009's `WifiController`** (Jeff, 2026-12-08: fold in T-009's review note below): `uint32_t WifiController::Gateway() const`, the last got IP's gateway as `esp_ip4_addr_t.addr`. It's safe from any task, and stored before `LinkState()`, so a reader that sees `Connected` sees that join's gateway. `WIFI_CONNECTED` keeps its payload (the gateway as text).
 - **From T-007:** `PanicSlot`, and CLAUDE.md's Panic button rule: one wake-up, the last tap wins.
 - **`std::string panicFailureMessage(const char *action, int status)`:** moves into the lib below with its signature and texts unchanged.
 - **`SCRIPTS_RECEIVED`** keeps its payload (the body, `malloc`'d by `sendToUiQueue`).
@@ -39,6 +40,7 @@ std::string panicFailureMessage(const char *action, int status);
 ## Notes from T-009's review (2026-12-07)
 
 - **`LinkState()` can read `Connected` before `httpClient` has the gateway.** The controller stores the state, then posts `WIFI_CONNECTED`, and `uiUpdateTask` calls `SetGateway`. A press or poll in that window (milliseconds) goes to the old gateway, or to an empty one on the first join in Server-as-access-point mode. If the `WIFI_CONNECTED` post itself is dropped (`uiQueue` full for 500 ms), the gateway never arrives. Since this task has `httpClient` read `LinkState()`, a `WifiController::Gateway()` accessor (an atomic `uint32_t`, stored with the state) would close both.
+- **Jeff, 2026-12-08: fold it into T-011** (Contract, and Task step 3's first bullet). It also keeps a press in that window from reading `Can't reach the Server at ` with no IP.
 
 ## Task
 
@@ -80,7 +82,11 @@ std::string panicFailureMessage(const char *action, int status);
    - `OtherErrorFallbacks`: each kind.
    - `SyncSavesOnlyOn2xx`: `shouldSaveSync` is true for (`Sent`, 200) and (`Sent`, 299). It's false for (`Sent`, 199), (`Sent`, 300), (`Sent`, 401), (`Sent`, 500), and for `CouldNotConnect`, `NoReply` and `OtherError` with status 200.
    - `PanicFailureMessageUnchanged`: 401, 404, 423, 500, 503 and 418 give today's texts (copy the expected strings from `astros_http_client.cpp:255-274` before moving it).
-3. **The wiring** (`main/httpclient/`):
+3. **The wiring** (`main/wifi_controller/`, `main/httpclient/`):
+   - **The gateway from the controller:**
+     - `WifiController`'s `gateway` becomes a `std::atomic<uint32_t>`, written by the controller task alone at got IP (before `Carry` stores the state), and read through `Gateway()`.
+     - `getDestination()` formats `wifiController.Gateway()` in gateway mode (router mode still uses the configured server IP).
+     - `httpClient`'s gateway string and `SetGateway` go, and so does `uiUpdateTask`'s call to it. `uiUpdateTask` still frees `WIFI_CONNECTED`'s payload.
    - **`RequestOutcome classifyHttpError(esp_err_t err)`**, in `astros_http_client.cpp`:
      - `ESP_OK` gives `Sent`;
      - `ESP_ERR_HTTP_CONNECT` gives `CouldNotConnect`;
@@ -108,6 +114,7 @@ std::string panicFailureMessage(const char *action, int status);
 - [ ] `scripts/native-tests.sh` passes with every `RequestMessages` test, each seen failing first; `scripts/check-native-purity.sh` passes.
 - [ ] `./idf.sh build` passes, and `git status --porcelain` is clean afterwards.
 - [ ] No HTTP event handler posts to `uiQueue` (code read), and each request posts exactly one modal.
+- [ ] `getDestination()` reads `wifiController.Gateway()` in gateway mode, and nothing calls `SetGateway` (code read: `grep -rn SetGateway main/` finds nothing).
 - [ ] **Bench (Jeff), design § QA case 4:** a press while amber gives `WiFi is reconnecting. Try again in a moment` at once.
 - [ ] **Bench, case 5:** Panic Stop while amber gives `Panic Stop NOT sent: WiFi is reconnecting`.
 - [ ] **Bench, case 14:** the Server stopped, or a wrong server IP: `Can't reach the Server at <ip>` with the IP it tried.
@@ -135,4 +142,12 @@ std::string panicFailureMessage(const char *action, int status);
 
 <!-- Added when work STARTS, not at authoring time. Check off + commit as work proceeds. -->
 
-- [ ]
+- [ ] Quick fix on this branch, its own commit (Jeff, 2026-12-08): close `check-native-purity.sh`'s gaps (`sdkconfig.h`, `soc/`, `hal/`, `lwip/`, `mbedtls/`, `# include`, a grep error passing)
+- [ ] `lib_native/AstrOsRequestMessages/`: tests first, in slices (refused; success and statuses; can't reach and no reply; WiFi dropped; other error; `shouldSaveSync`; `panicFailureMessage`), each seen failing
+- [ ] `WifiController::Gateway()`, and `getDestination()` reading it; `SetGateway` removed
+- [ ] `main/httpclient/`: `classifyHttpError`, one modal after each perform, sync saves only on 2xx, the handlers post nothing
+- [ ] `main.cpp`: `refusedMessage` at press time and at dequeue; `sendNotConnectedMessage` removed
+- [ ] Checks: native tests, purity, `./idf.sh build`, clean `git status`, `check-format.sh`, the `sendToUiQueue` and `SetGateway` greps
+- [ ] Docs: `server-connection.md` (case 4, cases 5 and 14–18), `panic-stop.md`, `lib_native/README.md`, CLAUDE.md (`httpclient/` row, the gateway), `PLAN.md` Backlog
+- [ ] Fresh review of the whole branch
+- [ ] Bench (Jeff): cases 4, 5, 14–18, `panic-stop.md` case 1
