@@ -4,11 +4,11 @@ Workflow rules: `CLAUDE.md` (Workflow section). Rationale and templates: `.docs/
 
 ## Status
 
-Active:  WiFi that recovers by itself (A): T-007–T-009 done; T-010 and T-011 to go (§ WiFi that recovers by itself (A)). Release pipeline (C): T-001–T-003 done; T-004 held on purpose (Next)
-Now:     T-010 (the password rule and `wifiProven`) or T-011 (failure messages), in its own session; either can go first. Start from the task file's "Notes from T-009's review". Also a quick fix: close the purity check's gaps (Jeff, 2026-12-07).
-Next:    The other of T-010 / T-011, and the standalone T-012 and T-013 (T-013 before the first `develop` → `main` merge), then maybe B (UI speed). The first `develop` → `main` merge, which publishes `v1.0.0-RC.1` and closes T-004, waits until A lands (Jeff, 2026-12-05).
+Active:  WiFi that recovers by itself (A): T-007–T-010 done; T-011 to go (§ WiFi that recovers by itself (A)). Release pipeline (C): T-001–T-003 done; T-004 held on purpose (Next)
+Now:     T-011 (failure messages), in its own session, the last of A. Start from its task file's "Notes from T-009's review". Also a quick fix: close the purity check's gaps (Jeff, 2026-12-07).
+Next:    The standalone T-012 and T-013 (T-013 before the first `develop` → `main` merge), then maybe B (UI speed). The first `develop` → `main` merge, which publishes `v1.0.0-RC.1` and closes T-004, waits until A lands (Jeff, 2026-12-05).
 Blocked: none (`develop` is pushed and protected like AstrOs.ESP's)
-Last:    2026-12-07: T-009 done (PR #7, merged as `4c0d5fb`). WiFi retries forever from its own controller task, amber counts as not connected, and every bench case passes. Earlier the same day, T-008 done (PR #6), T-007 done (PR #5), and project A designed and split into T-007–T-011
+Last:    2026-12-08: T-010 done (PR #8, merged as `46270f6`). A wrong password stops at red with a message, `config/wifiProven` remembers which passwords have worked, boot no longer re-saves the credentials, and every bench case passes. Before it, 2026-12-07: T-009 done (PR #7), T-008 (PR #6), T-007 (PR #5), and project A designed and split into T-007–T-011
 
 ## Release pipeline (C)
 
@@ -60,8 +60,8 @@ Spec: `.docs/specs/20261206-2129-wifi-reconnect-and-failure-messages-design.md` 
 - [x] **T-007**: Run native unit tests for pure firmware logic, like AstrOs.ESP (`.docs/tasks/completed/T-007-native-tests.md`). Done 2026-12-07: PR #5, merged as `313d281`. `Native unit tests` is a required check on `main`, `develop` and `release/*`
 - [x] **T-008**: Decide WiFi reconnects in pure code, pinned by native tests (`.docs/tasks/completed/T-008-reconnect-rules.md`). Done 2026-12-07: PR #6, merged as `c8e4ab5`. Contract amended by Jeff: guard timers on `Disconnect` and `Scan`
 - [x] **T-009**: Retry WiFi forever from a controller task that owns the WiFi state (`.docs/tasks/completed/T-009-wifi-controller-task.md`). Done 2026-12-07: PR #7, merged as `4c0d5fb`. Benched on the Screen, every case passing
-- [ ] **T-010**: Stop on a wrong WiFi password, remembering which passwords have worked (`.docs/tasks/T-010-wifi-proven-key.md`)
-- [ ] **T-011**: Name the cause when a press fails, and keep the buttons when a sync fails (`.docs/tasks/T-011-failure-messages.md`); can swap with T-010
+- [x] **T-010**: Stop on a wrong WiFi password, remembering which passwords have worked (`.docs/tasks/completed/T-010-wifi-proven-key.md`). Done 2026-12-08: PR #8, merged as `46270f6`. Benched on the Screen, every case passing, including the field upgrade
+- [ ] **T-011**: Name the cause when a press fails, and keep the buttons when a sync fails (`.docs/tasks/T-011-failure-messages.md`)
 
 **Findings** (code read 2026-12-05; bench 2026-12-06, `1.0.0-dev.82`, phone hotspot, timestamped serial monitor):
 - **The give-up:**
@@ -119,6 +119,7 @@ Decided by Jeff, 2026-12-07; task files still to write.
 - **A disconnect during a join attempt costs 5 s** (T-009's bench): ESP-IDF posts no `STA_DISCONNECTED` when `esp_wifi_disconnect()` cancels an attempt before association (nor on an idle station), so a scan pressed during an attempt waits out the 5 s guard, and the spinner runs about 7.5 s instead of 2.5 s. That's about one amber scan in five, and nearly every scan pressed right after another. While joined, the disconnect posts `reason 8` at once. The fix belongs in T-008's rules, a Contract change: for example, treat a successful disconnect call during `Connecting` as done unless the station has associated. Native tests first.
 - **The controller's carry-out bookkeeping as a PURE lib** (a T-009 ruling): the scan guard (`scanInFlight`, a late scan done), the config applied once per Connect command, and the chaining of actions are checked only by the bench and the review. A port interface (calls out, results in) would let native tests pin them.
 - **A Connect press can save a stale `wifiProven` 1** (T-010 review): `wifiTask` saves B's credentials with `0` on its own task while the controller task may be writing `1` for an earlier unproven network A's first join. If A's got IP lands during that save, NVS ends up with B and `1`: a wrong B is then treated as proven after a reboot (amber until fixed, the stale-1 case § Compatibility accepts). Needs two Connect presses for different networks seconds apart, and a window of about one NVS save. The fix is to run the save on the controller task, in queue order, which changes T-010's pinned `Init`/`Connect`.
+- **A Connect press with no network picked shows nothing** (a T-010 ruling): it's logged and ignored, with no modal, as before T-009. A modal needs wording in T-011's style.
 - **Non-ASCII WiFi credentials don't survive a reboot** (pre-existing, seen in T-010's review): `nvsLoadServiceConfig`'s `cleanString` drops every non-printable byte, UTF-8 included, so a network whose name or password has one joins from a Connect press but not after a reboot. Separately, `nvsLoadServiceConfig` writes `"error"` into `ssid` when the *password* read fails (`nvs_manager.c`). Fits E.
 - **A late scan done can complete the next scan** (Copilot on T-009's PR #7, declined there): nothing correlates a `SCAN_DONE` with its scan. If a scan's done goes missing for 15 s and the guard's `esp_wifi_scan_stop()` doesn't produce one before a new scan starts, the old done completes the new scan: one stale or empty list, then the new scan's own done is dropped. ESP-IDF gives no id for a non-blocking scan. A drain flag (drop the next done after a guard stop) needs a time bound, or a done that never comes would starve every later scan. The race needs a probe build to produce. Fits E, or with the carry-out lib above.
 - **A sync over 2 KB is cut off (E):** `MAX_HTTP_OUTPUT_BUFFER` is 2048 in `astros_http_client.cpp`. A longer response is truncated and saved to the SD card, and the Screen still says "Sync Complete". It may account for some "sync doesn't work" reports.
@@ -163,6 +164,25 @@ Spec: `.docs/specs/20261205-1908-panic-stop-and-clear-design.md` (approved 2026-
   - From T-005's review: two front-sends run in reverse order, so a leftover Clear could run after a later Panic and end cleared. Jeff, 2026-12-06: the last tap wins (`PanicSlot` and a single wake-up; CLAUDE.md's Panic button rule)
 
 ## Log
+
+- 2026-12-08: T-010 done (PR #8, merged as `46270f6`); a wrong password stops at red, and the Screen remembers which passwords have worked
+  - NVS `config/wifiProven` (`u8`): saving the credentials writes `0`, after the SSID and password; the first got IP writes `1` (the controller's `onProven`); a missing or unreadable key counts as proven, so a Screen upgraded in the field keeps retrying; `clearServiceConfig` erases it
+  - Boot hands the saved network to the controller with `loadWifiProven()` and saves nothing; only a Connect press saves, and connects as unproven. Two refusals stop an unproven password with `Couldn't join <ssid>: check the password`
+  - `lib_native/AstrOsWifiCredentials`: the `CONNECT` payload is SSID, NUL, password, NUL, so a `:` survives. Five tests in suite `WifiCredentials` (65 in all)
+  - Fresh review ("with fixes", nothing Critical or Important): case 9 gained a second reboot to catch a re-save before the key is read; QA text, a stale comment and the lib's README fixed before the bench
+  - Bench (Jeff, `1.0.0-dev.129`, `app-flash` over T-009's firmware), every case passing:
+    - the field upgrade read `proven: yes` for the missing key and kept retrying;
+    - a wrong password stopped at red after refusals `15`, `205`, `15` (`205` neither counts nor resets), and again after a reboot (`15`, `205`, `204`);
+    - one `wifiProven stored` across four boots, with no stack warning after the controller's first flash write;
+    - a 15-character password with a `:` joins, and rejoins after a reboot;
+    - in passing, a proven password refused `15`, `205`, `15` kept retrying in amber.
+  - The phone's refusal codes, 15 and 204, are already in T-008's set: no rule change
+  - QA: `server-connection.md` cases 9–13 and two edge cases, updated from the bench; `pr-validation.md`'s test count (65)
+  - Backlog:
+    - a Connect press's save racing an earlier network's first join (a stale `1`);
+    - non-ASCII credentials dropped at boot (pre-existing);
+    - an empty Connect press shows nothing.
+  - Rulings and deferred minors in the task file
 
 - 2026-12-07: T-009 done (PR #7, merged as `4c0d5fb`); WiFi retries forever from a controller task that owns the WiFi state
   - `wifiControllerTask` (4096, 9) and its 16-item queue carry out T-008's rules. The event handler and the timer callback only copy and post. `isWifiConnected` is gone: everything reads `LinkState()`, and amber counts as not connected, so a press while reconnecting is refused at once
