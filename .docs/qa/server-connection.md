@@ -11,6 +11,7 @@ The decisions themselves (waits, the 30 s abandon, guards, scans during attempts
 - The Screen runs the build under test (the boot log's `App version:` line), with `./idf.sh -p <port> monitor --timestamps` attached. Flashing: hold BOOT, tap RESET, release BOOT, flash; tap RESET to boot (CLAUDE.md § Build / flash).
 - A phone hotspot on 2.4 GHz, WPA2, that you can turn off and on. The Screen has joined it once (Settings → Scan → pick it → password → Connect), so it's the saved network.
 - The Screen reaches a Server: router mode, with the Server IP set to the laptop's Server and the laptop on the hotspot, or the Server as the access point. On Jeff's bench, the laptop's Server through its port-80 socat bridge (`PLAN.md` § Panic Stop and Clear Panic). Sync has run.
+  - If the laptop's only uplink is WiFi, keep it on the usual network: on the hotspot, it would lose its own connection at every outage. The Screen then can't reach the Server on the hotspot, so every panic check fails (`ESP_ERR_HTTP_CONNECT`). That makes case 2's poll check stricter, since any check sent while amber shows. Run case 6 last, back on the usual network.
 - Joining the hotspot replaces the saved WiFi. **Afterwards, re-enter the usual network** in Settings and press Connect.
 - Colors: green (143, 206, 0) connected; amber (255, 192, 0) connecting or retrying; red (184, 28, 28) off. The same color shows on the main screen's WiFi button and the settings screen's Connect button.
 - Log lines quoted below are from the controller (`AstrOs Wifi Controller`) unless they say otherwise.
@@ -33,7 +34,7 @@ The decisions themselves (waits, the 30 s abandon, guards, scans during attempts
 
 **Expected:**
 - Amber within a few seconds of the drop: `Disconnected, reason 200` (beacon timeout) or similar, `WiFi connecting`, `Retrying in 1000 ms`, then the cycle of case 1.
-- Green within about 15 s of the return, with no press.
+- Green within about 15 s of the return, with no press. A phone hotspot can be seen before it lets anyone join: on the 2026-12-07 bench it refused joins for about 13 s after it came back (`reason 203`, then `205`), and green came 1.3 s after the first join it accepted. Count from that join if the log shows refusals.
 - **The panic-state polls pause while amber:** no `Panic state check failed` (the HTTP client) comes later than 2 s after `WiFi connecting` (the checks' timeout), until the rejoin. Before that line, one or two may appear: checks sent before the Screen noticed the drop, which a beacon timeout (`reason 200`) takes about 6 s to report, while the 5 s poll keeps running. After the rejoin, the polls resume (the button follows the Server's panic state again within 5 s).
 
 ### 3. Repeated short drops
@@ -62,7 +63,9 @@ Pinned by T-008's native tests (`ShortDropsRejoinForever`, `ProvenNeverStops`). 
 3. Hotspot on.
 
 **Expected:**
-- The list fills and the spinner stops. If the scan came during an attempt, the log shows `Disconnecting: ESP_OK` before `Scanning`; if during a wait, `Scanning` comes at once.
+- The list fills and the spinner stops.
+  - During a wait: `Scanning` comes at once.
+  - During an attempt: `Disconnecting: ESP_OK`, then about 5 s later `Timer N fired`, then `Scanning`. ESP-IDF cancels the attempt without posting a disconnect event, so the 5 s disconnect guard starts the scan, and the spinner runs about 7.5 s instead of 2.5 s. To land a scan in an attempt, press Scan again the moment a list fills: the controller tries a join right after every scan.
 - After the scan, `Joining <ssid>` at once (a scan resets the waits), then the retry cycle resumes, starting again at 1000 ms.
 - Green within about 15 s of the hotspot returning.
 
@@ -72,7 +75,7 @@ Pinned by T-008's native tests (`ShortDropsRejoinForever`, `ProvenNeverStops`). 
 
 **Expected:**
 - The waits in the log settle at `Retrying in 10000 ms` and stay there.
-- About 120 s into the outage, `Lost IP` (ESP-IDF's late notice of the drop) changes nothing: no `Disconnecting`, and the 10 s cycle carries on.
+- About 120 s into the outage, `Lost IP` (ESP-IDF's late notice of the drop) changes nothing: no `Disconnecting`, and the 10 s cycle carries on. It repeats about every 2 minutes while the outage lasts (ESP-IDF restarts its lost-IP timer at the next failed attempt), each time changing nothing.
 - No `Wifi Controller Task Stack HWM` warning at any point.
 - Green within about 15 s of the return, with no press.
 
@@ -81,11 +84,11 @@ Pinned by T-008's native tests (`ShortDropsRejoinForever`, `ProvenNeverStops`). 
 2. Hotspot off. Tap RESET.
 3. Wait 30 s, then hotspot on.
 
-**Expected:** after the reboot, amber and retrying (the case 1 cycle), never red; green when the hotspot returns. (Every saved network counts as proven until T-010.)
+**Expected:** after the reboot, amber and retrying (the case 1 cycle), never red; green when the hotspot returns. (Every saved network counts as proven until T-010, so until then case 1 covers this case when the hotspot is already the saved network.)
 
 ## Edge cases / negative tests
 
 - **A late scan done:** a scan whose done never comes is stopped after 15 s (`No scan done after 15000 ms: scan stopped`), and the spinner stops. A scan done that comes after that logs `Scan done after its guard: results dropped`. Neither should appear on a healthy bench; record it if it does.
-- **Got IP outside an attempt:** `Got IP outside an attempt: ignored` (a warning) means ESP-IDF joined while the rules were waiting, so the Screen stays amber until the next drop. T-008 left this open for the bench; record it if it appears, with the lines before it.
-- **A timer that fires after a join:** each join leaves its attempt's 30 s limit running, so a `Timer N fired` with nothing after it, up to 30 s after `Joining`, is that timer, ignored as stale. Expected, not a fault.
+- **Got IP outside an attempt:** `Got IP outside an attempt: ignored` (a warning) should never appear. ESP-IDF joins only when the controller asks: it never rejoins by itself, and `esp_wifi_connect()` while joined returns `ESP_OK` and does nothing (T-009's bench probe). If it does appear, an item was lost from the controller's queue. The Screen stays amber while joined until the next attempt's 30 s limit drops the link and it rejoins: up to about a minute. Record it with the lines before it.
+- **A timer that fires after a join or a scan:** each join leaves its attempt's 30 s limit running, and a scan while connected leaves its 15 s guard running. A `Timer N fired` with nothing after it, 30 s after `Joining` or 15 s after `Scanning`, is one of those, ignored as stale. Expected, not a fault.
 - **Timer or queue failures:** `Timer start failed`, `Timer stop failed` or `Controller queue full` should never appear. If one does, the controller may stall until the next press; record the lines around it.
