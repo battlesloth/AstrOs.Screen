@@ -35,9 +35,6 @@ public:
     void CheckPanicState();
 };
 
-// Modal text for a failed panic request: "<action> failed (<status>)", plus a reason for the statuses the Server uses.
-std::string panicFailureMessage(const char *action, int status);
-
 // Reads {"inPanicStop": <bool>} from body's first len bytes. Returns false, leaving *inPanicStop, if it's absent.
 bool parsePanicState(const char *body, int len, bool *inPanicStop);
 

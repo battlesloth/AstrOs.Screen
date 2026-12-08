@@ -5,6 +5,7 @@
 #include "../messaging/astros_messaging.hpp"
 #include <astros_util.h>
 #include "cJSON.h"
+#include <request_messages.hpp>
 
 #define MAX_HTTP_RECV_BUFFER 512
 #define MAX_HTTP_OUTPUT_BUFFER 2048
@@ -250,27 +251,6 @@ void AstrOsHttpClient::CheckPanicState()
 std::string AstrOsHttpClient::getDestination()
 {
     return this->useHost ? this->host : this->gateway;
-}
-
-std::string panicFailureMessage(const char *action, int status)
-{
-    std::string message = std::string(action) + " failed (" + std::to_string(status) + ")";
-
-    switch (status)
-    {
-    case 401:
-        return message + ": check the API key, or update AstrOs.Server";
-    case 404:
-        return message + ": update AstrOs.Server";
-    case 423:
-        return message + ": a firmware flash is running";
-    case 500:
-        return message + ": the Server hit an internal error";
-    case 503:
-        return message + ": check the Server (serial link or database)";
-    default:
-        return message;
-    }
 }
 
 bool parsePanicState(const char *body, int len, bool *inPanicStop)
