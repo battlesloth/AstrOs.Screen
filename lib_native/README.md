@@ -36,3 +36,4 @@ Pure code still uses the standard library freely (`<atomic>`, `<string>`, `<cstd
 |---|---|
 | `AstrOsPanicSlot` | `PanicSlot`, the Panic button's pending action: the last tap wins, at most one wake-up queued (CLAUDE.md § The Panic button). Header-only. |
 | `AstrOsWifiReconnect` | `WifiReconnect`, the WiFi reconnect rules: events in, actions out (retry waits, the attempt limit, scans, the password rule). The WiFi controller task wires it up from T-009. Its README states how the caller carries out each action. |
+| `AstrOsWifiCredentials` | `packCredentials` / `unpackCredentials`: the `CONNECT` message's payload (SSID, NUL, password, NUL), so a `:` in either survives. Unpacking cuts the SSID to 32 bytes and the password to 64. From T-010. |

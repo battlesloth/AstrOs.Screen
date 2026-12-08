@@ -26,6 +26,8 @@ public:
     bool loadServiceConfig(svc_config_t *config);
     bool saveServiceConfig(svc_config_t config);
     bool clearServiceConfig();
+    bool loadWifiProven(); // false only when wifiProven reads 0 (nvs_manager.h)
+    bool saveWifiProven();
 
     bool saveApiKey(const char *apiKey);
     bool loadApiKey(char *apiKey);

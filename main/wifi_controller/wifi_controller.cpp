@@ -29,9 +29,10 @@ static_assert(std::atomic<WifiLinkState>::is_always_lock_free);
 
 WifiController wifiController;
 
-void WifiController::Init(QueueHandle_t uiQueue)
+void WifiController::Init(QueueHandle_t uiQueue, void (*onProven)())
 {
     this->uiQueue = uiQueue;
+    this->onProven = onProven;
     queue = xQueueCreate(CONTROLLER_QUEUE_LENGTH, sizeof(Item));
     timer = xTimerCreate("wifiTimer", pdMS_TO_TICKS(1000), pdFALSE, nullptr, &TimerCallback);
     ESP_ERROR_CHECK(queue != nullptr && timer != nullptr ? ESP_OK : ESP_ERR_NO_MEM);
@@ -299,16 +300,32 @@ void WifiController::Carry(WifiAction action)
     }
 }
 
-// passwordRefused and markProven never come while every network counts as proven (T-010 acts on them).
+// The flags on any action: the state first (the button's color), then markProven (store wifiProven = 1), then
+// passwordRefused (the modal).
 void WifiController::Report(const WifiAction &action)
 {
-    if (!action.stateChanged)
+    if (action.stateChanged)
     {
-        return;
+        WifiLinkState state = rules.State();
+        linkState = state; // before the message: LinkState() never lags behind the button's color
+        PostState(state);
     }
-    WifiLinkState state = rules.State();
-    linkState = state; // before the message: LinkState() never lags behind the button's color
-    PostState(state);
+    if (action.markProven && onProven != nullptr) // these credentials' first join
+    {
+        onProven();
+    }
+    if (action.passwordRefused) // an unproven password refused twice: stopped, and the state went Off above
+    {
+        ESP_LOGW(TAG, "Password for %s refused twice: stopped", ssid);
+        std::string text = std::string("Couldn't join ") + ssid + ": check the password";
+        char *message = strdup(text.c_str());
+        if (message == nullptr)
+        {
+            ESP_LOGE(TAG, "No memory for the password message");
+            return;
+        }
+        PostToUi(AstrOsUiMessageType::MODAL_MESSAGE, message);
+    }
 }
 
 void WifiController::PostState(WifiLinkState state)

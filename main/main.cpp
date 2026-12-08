@@ -11,8 +11,8 @@
 #include "storage/storage_manager.hpp"
 #include "scripts/astros_script.hpp"
 #include "httpclient/astros_http_client.hpp"
-#include "utility/astros_string_util.hpp"
 #include <panic_slot.hpp>
+#include <wifi_credentials.hpp>
 
 #include <atomic>
 
@@ -52,6 +52,7 @@ void uiInitCallback(void *arg);
 void clearLoadingScreenCallback(void *arg);
 void panicStateTimerCallback(void *arg);
 void postPanicStateCheck();
+void onWifiProven();
 void setButtonNames();
 
 extern "C"
@@ -74,6 +75,7 @@ void app_main()
 
     // Load WIFI creds
     svc_config_t svcConfig;
+    bool haveSavedNetwork = false; // handed to the controller once its task runs (below)
 
     if (storageManager.loadServiceConfig(&svcConfig))
     {
@@ -87,21 +89,7 @@ void app_main()
             xSemaphoreGive(xGuiSemaphore);
         }
 
-        if (svcConfig.ssid[0] != '\0')
-        {
-            astros_wifi_message_t msg;
-            msg.type = AstrOsWifiMessageType::CONNECT;
-
-            auto creds = std::string(svcConfig.ssid) + ":" + svcConfig.password;
-            msg.message = (char *)malloc(creds.size() + 1);
-            memcpy(msg.message, creds.c_str(), creds.size());
-            msg.message[creds.size()] = '\0';
-
-            if (xQueueSend(wifiQueue, &msg, pdMS_TO_TICKS(500)) != pdTRUE)
-            {
-                free(msg.message);
-            }
-        }
+        haveSavedNetwork = svcConfig.ssid[0] != '\0';
     }
     else
     {
@@ -168,8 +156,16 @@ void app_main()
     }
 
     httpClient.Init(uiQueue, apiKey);
-    wifiController.Init(uiQueue);
+    wifiController.Init(uiQueue, &onWifiProven);
     xTaskCreate(&WifiController::TaskEntry, "wifiControllerTask", 4096, NULL, 9, NULL);
+
+    // Boot hands the controller the saved network and saves nothing: saving would reset wifiProven on every power-on.
+    if (haveSavedNetwork)
+    {
+        bool proven = storageManager.loadWifiProven();
+        ESP_LOGI(TAG, "Saved network %s, proven: %s", svcConfig.ssid, proven ? "yes" : "no");
+        wifiController.Connect(svcConfig.ssid, svcConfig.password, proven);
+    }
 
     xTaskCreate(&wifiTask, "wifiTask", 8192, (void *)wifiQueue, 9, NULL);
     xTaskCreate(&uiUpdateTask, "uiUpdateTask", 4096, (void *)uiQueue, 8, NULL);
@@ -230,6 +226,19 @@ void panicStateTimerCallback(void *arg)
     postPanicStateCheck();
 }
 
+// On the controller task, after the saved credentials' first join.
+void onWifiProven()
+{
+    if (storageManager.saveWifiProven())
+    {
+        ESP_LOGI(TAG, "wifiProven stored");
+    }
+    else
+    {
+        ESP_LOGE(TAG, "wifiProven not stored: the next boot treats this password as unproven");
+    }
+}
+
 // From the poll timer and WIFI_CONNECTED, never from an LVGL handler. Doesn't block.
 void postPanicStateCheck()
 {
@@ -287,28 +296,24 @@ void wifiTask(void *arg)
             case AstrOsWifiMessageType::SCAN_START:
                 wifiController.Scan();
                 break;
-            case AstrOsWifiMessageType::CONNECT:
+            case AstrOsWifiMessageType::CONNECT: // a Connect press; boot calls the controller itself
             {
                 ESP_LOGI(TAG, "Connecting to wifi network");
 
-                auto creds = std::string(msg.message);
-                auto split = AstrOsStringUtils::splitString(creds, ':');
-
-                auto ssid = split[0];
-                auto pass = split[1];
+                std::string ssid;
+                std::string pass;
+                unpackCredentials(msg.message, ssid, pass); // cuts them to 32 and 64 bytes
 
                 svc_config_t svcConfig;
+                strlcpy(svcConfig.ssid, ssid.c_str(), sizeof(svcConfig.ssid));
+                strlcpy(svcConfig.password, pass.c_str(), sizeof(svcConfig.password));
 
-                memcpy(svcConfig.ssid, ssid.c_str(), 33);
-                svcConfig.ssid[32] = '\0';
+                if (!storageManager.saveServiceConfig(svcConfig)) // also writes wifiProven 0
+                {
+                    ESP_LOGE(TAG, "WiFi credentials not saved");
+                }
 
-                auto passLen = pass.length() <= 64 ? pass.length() : 64;
-                memcpy(svcConfig.password, pass.c_str(), passLen);
-                svcConfig.password[passLen] = '\0';
-
-                storageManager.saveServiceConfig(svcConfig);
-
-                wifiController.Connect(ssid, pass, true);
+                wifiController.Connect(ssid, pass, false); // unproven until its first join
                 break;
             }
             case AstrOsWifiMessageType::DISCONNECT:
@@ -748,16 +753,23 @@ void onWifiConnect(lv_event_t *e)
 {
     char ssid[33];
 
-    lv_dropdown_get_selected_str(ui_settingsscreen_cbxssids, ssid, 33);
+    lv_dropdown_get_selected_str(ui_settingsscreen_cbxssids, ssid, sizeof(ssid));
     auto pass = lv_textarea_get_text(ui_settingsscreen_txtpassword);
 
-    std::string creds = std::string(ssid) + ":" + pass;
+    if (ssid[0] == '\0') // no network picked: saving it would retry an empty SSID forever
+    {
+        ESP_LOGW(TAG, "Connect with no network selected: ignored");
+        return;
+    }
 
     astros_wifi_message_t msg;
     msg.type = AstrOsWifiMessageType::CONNECT;
-    msg.message = (char *)malloc(creds.size() + 1);
-    memcpy(msg.message, creds.c_str(), creds.size());
-    msg.message[creds.size()] = '\0';
+    msg.message = packCredentials(ssid, pass);
+    if (msg.message == nullptr)
+    {
+        ESP_LOGE(TAG, "No memory for the Connect message");
+        return;
+    }
 
     if (xQueueSend(wifiQueue, &msg, pdMS_TO_TICKS(500)) != pdTRUE)
     {

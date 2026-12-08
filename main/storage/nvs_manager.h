@@ -23,6 +23,14 @@ extern "C"
     // clear the service configuration from NVS
     bool nvsClearServiceConfig();
 
+    // wifiProven (T-010): whether the saved ssid/password have ever joined and got an IP address. Saving the service
+    // configuration writes it 0. Load returns false only when it reads 0: missing (credentials saved by older
+    // firmware) or unreadable counts as proven, so a network is never stranded.
+    bool nvsLoadWifiProven();
+
+    // write wifiProven 1, after the saved credentials' first join
+    bool nvsSaveWifiProven();
+
     // save api key to NVS
     bool nvsSaveApiKey(const char *apiKey);
 

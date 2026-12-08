@@ -56,6 +56,22 @@ bool nvsSaveServiceConfig(svc_config_t config)
         return false;
     }
 
+    // These credentials haven't joined yet. Written last: NVS keys aren't atomic together, and a power cut before
+    // this line leaves a stale 1 on the new credentials (amber until fixed), never a 0 on old proven ones.
+    err = nvs_set_u8(nvsHandle, "wifiProven", 0);
+    if (logError(TAG, __FUNCTION__, __LINE__, err))
+    {
+        nvs_close(nvsHandle);
+        return false;
+    }
+
+    err = nvs_commit(nvsHandle);
+    if (logError(TAG, __FUNCTION__, __LINE__, err))
+    {
+        nvs_close(nvsHandle);
+        return false;
+    }
+
     nvs_close(nvsHandle);
 
     return true;
@@ -131,6 +147,12 @@ bool nvsClearServiceConfig()
     err = nvs_erase_key(nvsHandle, "useGateway");
     logError(TAG, __FUNCTION__, __LINE__, err);
 
+    err = nvs_erase_key(nvsHandle, "wifiProven");
+    if (err != ESP_ERR_NVS_NOT_FOUND) // missing on credentials saved before T-010
+    {
+        logError(TAG, __FUNCTION__, __LINE__, err);
+    }
+
     err = nvs_commit(nvsHandle);
     if (logError(TAG, __FUNCTION__, __LINE__, err))
     {
@@ -140,6 +162,54 @@ bool nvsClearServiceConfig()
 
     nvs_close(nvsHandle);
     return true;
+}
+
+bool nvsLoadWifiProven()
+{
+    nvs_handle_t nvsHandle;
+    esp_err_t err = nvs_open("config", NVS_READONLY, &nvsHandle);
+    if (err != ESP_OK)
+    {
+        if (err != ESP_ERR_NVS_NOT_FOUND) // no config namespace yet: nothing saved, nothing to strand
+        {
+            logError(TAG, __FUNCTION__, __LINE__, err);
+        }
+        return true;
+    }
+
+    uint8_t value = 1;
+    err = nvs_get_u8(nvsHandle, "wifiProven", &value);
+    nvs_close(nvsHandle);
+
+    if (err == ESP_ERR_NVS_NOT_FOUND) // saved by firmware older than T-010
+    {
+        return true;
+    }
+    if (logError(TAG, __FUNCTION__, __LINE__, err))
+    {
+        return true;
+    }
+    return value != 0;
+}
+
+bool nvsSaveWifiProven()
+{
+    nvs_handle_t nvsHandle;
+    esp_err_t err = nvs_open("config", NVS_READWRITE, &nvsHandle);
+    if (logError(TAG, __FUNCTION__, __LINE__, err))
+    {
+        return false;
+    }
+
+    err = nvs_set_u8(nvsHandle, "wifiProven", 1);
+    if (!logError(TAG, __FUNCTION__, __LINE__, err))
+    {
+        err = nvs_commit(nvsHandle);
+        logError(TAG, __FUNCTION__, __LINE__, err);
+    }
+
+    nvs_close(nvsHandle);
+    return err == ESP_OK;
 }
 
 bool nvsSaveApiKey(const char *apiKey)

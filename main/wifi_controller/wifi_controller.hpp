@@ -17,7 +17,9 @@
 class WifiController
 {
 public:
-    void Init(QueueHandle_t uiQueue); // creates the queue and the timer, registers the event handlers, starts WiFi
+    // Creates the queue and the timer, registers the event handlers, starts WiFi. The controller task calls onProven
+    // after a new password's first join (T-008's markProven), to store wifiProven = 1.
+    void Init(QueueHandle_t uiQueue, void (*onProven)());
     static void TaskEntry(void *arg); // the controller task's body; app_main creates the task after Init
     void Scan();                      // posts to the controller's queue and returns at once
     void Connect(const std::string &ssid, const std::string &password, bool proven); // likewise
@@ -65,6 +67,7 @@ private:
     bool Post(const Item &item);
 
     QueueHandle_t uiQueue = nullptr;
+    void (*onProven)() = nullptr;
     QueueHandle_t queue = nullptr;
     TimerHandle_t timer = nullptr;
     std::atomic<WifiLinkState> linkState{WifiLinkState::Off};
