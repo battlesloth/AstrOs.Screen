@@ -5,19 +5,33 @@
 # same script. Works from any directory.
 #
 #   scripts/check-native-purity.sh
+#
+# Exit 0: pure. 1: an impure include (listed). 2: the check itself couldn't run (no lib_native/, a grep error).
 
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-pattern='#include[[:space:]]*[<"](freertos/|esp_|driver/|nvs_|sdmmc_|lvgl|cJSON)'
+# A directive starts its line, and the preprocessor allows blanks around the '#'.
+pattern='^[[:space:]]*#[[:space:]]*include[[:space:]]*[<"](freertos/|esp_|driver/|nvs_|sdmmc_|lvgl|cJSON|sdkconfig|soc/|hal/|lwip/|mbedtls/)'
 
 if [ ! -d "$root/lib_native" ]; then
     echo "check-native-purity: $root/lib_native not found" >&2
     exit 2
 fi
 
-if grep -rEn "$pattern" "$root/lib_native"; then
+# grep exits 1 for no match and 2 for an error (an unreadable file): only 1 is a pass.
+status=0
+grep -rEn "$pattern" "$root/lib_native" || status=$?
+case "$status" in
+0)
     echo "check-native-purity: lib_native/ must stay PURE (standard C++ only); move ESP-IDF code out (lines above)" >&2
     exit 1
-fi
-echo "lib_native purity OK"
+    ;;
+1)
+    echo "lib_native purity OK"
+    ;;
+*)
+    echo "check-native-purity: grep failed (exit $status), so lib_native/ wasn't fully checked" >&2
+    exit 2
+    ;;
+esac

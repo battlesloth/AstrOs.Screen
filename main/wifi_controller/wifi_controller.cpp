@@ -26,6 +26,7 @@ static_assert(WifiReason::NoApFoundInAuthmodeThreshold == WIFI_REASON_NO_AP_FOUN
 static_assert(WifiReason::NoApFoundInRssiThreshold == WIFI_REASON_NO_AP_FOUND_IN_RSSI_THRESHOLD);
 
 static_assert(std::atomic<WifiLinkState>::is_always_lock_free);
+static_assert(std::atomic<uint32_t>::is_always_lock_free);
 
 WifiController wifiController;
 
@@ -74,6 +75,11 @@ void WifiController::Connect(const std::string &ssid, const std::string &passwor
 WifiLinkState WifiController::LinkState() const
 {
     return linkState.load();
+}
+
+uint32_t WifiController::Gateway() const
+{
+    return gateway.load();
 }
 
 bool WifiController::Post(const Item &item)
@@ -182,9 +188,9 @@ void WifiController::Handle(const Item &item)
         break;
     case ItemType::GotIp:
     {
-        gateway = item.gateway;
+        gateway = item.gateway; // before Carry stores the state: Gateway() never lags behind Connected
         char text[IP4ADDR_STRLEN_MAX];
-        esp_ip4_addr_t gw = {.addr = gateway};
+        esp_ip4_addr_t gw = {.addr = item.gateway};
         ESP_LOGI(TAG, "Got IP, gateway %s", esp_ip4addr_ntoa(&gw, text, sizeof(text)));
 
         WifiAction action = rules.OnGotIp();
@@ -335,7 +341,7 @@ void WifiController::PostState(WifiLinkState state)
     case WifiLinkState::Connected:
     {
         char text[IP4ADDR_STRLEN_MAX];
-        esp_ip4_addr_t gw = {.addr = gateway};
+        esp_ip4_addr_t gw = {.addr = gateway.load()};
         char *message = strdup(esp_ip4addr_ntoa(&gw, text, sizeof(text)));
         if (message == nullptr)
         {

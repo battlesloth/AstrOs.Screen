@@ -4,7 +4,7 @@ Covers the Screen's Panic button.
 - Panic Stop, `POST /api/panicStop` (T-005).
 - Clear Panic, `POST /api/panicClear`, and the button following the Server's panic state, which the Screen polls with `GET /api/panicState` (T-006).
 
-Run it after any change to `SendPanicStop`, `SendPanicClear`, `CheckPanicState`, `panicFailureMessage`, `PanicSlot`, `onPanicStop`, the poll timer or the HTTP client's request setup, and against each new AstrOs.Server release.
+Run it after any change to `SendPanicStop`, `SendPanicClear`, `CheckPanicState`, `lib_native/AstrOsRequestMessages/` (the texts, including `panicFailureMessage`), `PanicSlot`, `onPanicStop`, `wifiTask`'s `PANIC_BUTTON` case, the poll timer or the HTTP client's request setup, and against each new AstrOs.Server release. The refusals while WiFi is down are `server-connection.md` case 5.
 
 ## Preconditions
 
@@ -37,7 +37,7 @@ Against a responsive Server this can't fail: each request finishes before the ne
 **Expected:** `Sending panic stop` comes after at most one request, the one in flight when Panic was tapped, and ahead of every `Sending script command` still queued. The order is the evidence: panic never waits for a queued script.
 - Usually that's the first `Sending script command`, then `Sending panic stop`, then the other two.
 - The panic-state poll also hangs on the dead address, for 2 s out of every 5 (a `Panic state check failed` line). If a check was in flight when you tapped, panic goes out right after it, ahead of all three scripts. That's also a pass.
-- Every request fails here (`Failed to send …` modals), panic included. A `Panic state check failed` line follows the panic's failure.
+- Every request fails here, panic included: `Can't reach the Server at <ip>` for each script, `Panic Stop NOT sent: can't reach the Server at <ip>` for the panic. A `Panic state check failed` line follows the panic's failure.
 
 ### 3. Sync and scripts still work
 1. Sync in Settings, close Settings, press a script button.
@@ -74,15 +74,19 @@ The Server answers 503 for two reasons only: it skipped serial setup at startup 
 ### 8. The Server can't be reached
 1. Stop the Server (or set a wrong server IP in router mode) while WiFi stays up. Press Panic Stop.
 
-**Expected:** after the connect timeout, `Failed to send panic stop command`. The log names the error (`ESP_ERR_HTTP_CONNECT` or similar), then `Panic state check failed`.
+**Expected:** after the connect timeout, `Panic Stop NOT sent: can't reach the Server at <ip>`, naming the IP it tried. The log has `HTTP request failed: ESP_ERR_HTTP_CONNECT`, then `Panic state check failed`.
 - With a wrong IP, the wait is up to about 7 s: a panic-state check may be in flight (2 s), then the panic's own 5 s connect timeout.
 - With the Server process stopped but its host up, the connection is refused at once, and the modal comes within about 2 s (case 16).
 - Behind nginx (production), a stopped API answers `502 Bad Gateway` instead: `Panic stop failed (502)`.
 
 ### 9. WiFi down
-1. Disconnect WiFi (turn the access point off and wait for the red indicator). Press Panic Stop.
+1. Turn the access point off and wait for the amber indicator (the Screen retries forever, so it doesn't go red). Press Panic Stop.
 
-**Expected:** `Not connected to wifi`; nothing is sent.
+**Expected:** `Panic Stop NOT sent: WiFi is reconnecting`; nothing is sent.
+
+2. Red instead (Connect with a wrong password, refused twice: `server-connection.md` case 10). Press Panic Stop.
+
+**Expected:** `Panic Stop NOT sent: not connected to WiFi`. Re-enter the right password afterwards.
 
 ### 10. Panic during a sync
 A sync to a responsive Server finishes at once, and its `Sync Complete` modal must be dismissed before Panic can be pressed. So use case 2's unreachable Server IP:
@@ -123,7 +127,7 @@ A firmware flash running on the Server gives `Panic stop failed (423): a firmwar
 2. Tap a script button, then Panic Stop three times quickly.
 3. Wait for the requests to time out. Restore the Server IP and the router setting.
 
-**Expected:** one `Sending panic stop` and one `Failed to send panic stop command` modal. Taps that land while a panic wake-up is queued change what it sends but queue nothing: the last tap wins.
+**Expected:** one `Sending panic stop` and one `Panic Stop NOT sent: can't reach the Server at <ip>` modal. Taps that land while a panic wake-up is queued change what it sends but queue nothing: the last tap wins.
 - The panic goes out after the request in flight. That's usually the script's, so `Sending panic stop` follows its failure.
 - If a panic-state check was in flight when you tapped (case 2), the panic goes out right after the check, ahead of the script. That's also a pass.
 
@@ -135,18 +139,18 @@ A firmware flash running on the Server gives `Panic stop failed (423): a firmwar
 **Expected:**
 - No modal appears from the state checks.
 - The log has at most one `Panic state check failed` per 5 s from the poll, plus one right after the panic (step 2). ESP-IDF adds its own `transport_base` error lines. There's no `Failed to send message to UI update queue` and no `Wifi Task Stack HWM`.
-- Panic Stop's failure modal appears within about 2 s of the press: `Failed to send panic stop command`, or `Panic stop failed (502)` behind nginx.
+- Panic Stop's failure modal appears within about 2 s of the press: `Panic Stop NOT sent: can't reach the Server at <ip>`, or `Panic stop failed (502)` behind nginx.
 - After the restart, checks succeed silently, and the button shows the Server's state (a restarted Server isn't panicked).
 
 ### 17. WiFi dropped and reconnected while panicked
 The panic state must change while the Screen is off the network. If it doesn't, the button is already right when WiFi returns, and the case tests nothing.
 1. Panic, and wait for `clear panic`.
-2. Drop the Screen's WiFi: turn the access point off and wait for the red indicator next to the Panic button. If the laptop or the Server shares that access point, drop only the Screen instead. In Settings, type a wrong WiFi password and press Connect: `Connect` drops the current connection first. The Screen saves the password, so step 4 restores the right one.
+2. Drop the Screen's WiFi: turn the access point off and wait for the indicator next to the Panic button to leave green (amber while it retries). If the laptop or the Server shares that access point, drop only the Screen instead. In Settings, type a wrong WiFi password and press Connect: `Connect` drops the current connection first. The Screen saves the password, so step 4 restores the right one.
 3. While it's down, clear panic on the Server. If the web UI can't reach it, run this on the Server's host: `curl -X POST -H "x-token: <API key>" http://localhost:3000/api/panicClear` (T-031 accepts the key). Check with `curl http://localhost:3000/api/panicState`.
-4. Bring the WiFi back: turn the access point on, or type the right password and press Connect. If the indicator stays red, press Connect in Settings: WiFi reconnect gives up after five tries (project A).
+4. Bring the WiFi back: turn the access point on, or type the right password and press Connect.
 
 **Expected:**
-- While the WiFi is down, tapping the button shows `Not connected to wifi`.
+- While the WiFi is down, tapping the button (which reads `clear panic`) shows `Clear Panic NOT sent: WiFi is reconnecting` while amber, or `Clear Panic NOT sent: not connected to WiFi` at red (the wrong password).
 - Within about 1 s of the indicator turning green, the button returns to `panic stop`, red, and the log shows `Server panic state: clear`.
 
 5. Panic again, wait for `clear panic`, and reboot the Screen (tap RESET).
