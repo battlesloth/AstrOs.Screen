@@ -1,6 +1,6 @@
 # T-009: Retry WiFi forever from a controller task that owns the WiFi state
 
-<!-- File: .docs/tasks/T-009-wifi-controller-task.md. Branch: feature/T-009-wifi-controller-task. PR title: "T-009: Retry WiFi forever from a controller task that owns the WiFi state".
+<!-- File: .docs/tasks/completed/T-009-wifi-controller-task.md. Branch: feature/T-009-wifi-controller-task. PR title: "T-009: Retry WiFi forever from a controller task that owns the WiFi state".
      Everything above "Implementation checklist" is written and committed BEFORE implementation code.
      Sizing rules and rationale: .docs/agentic-workflow.md §1. -->
 
@@ -116,8 +116,8 @@ This task gives `WifiController` its own task and queue (the design's approach C
 - [x] Bench (Jeff): cases 1, 2, 4, 6, 7, 8 and 9, and the panic-poll criterion, with drop, return and green times
 - [x] Bench: the three ESP-IDF behaviors from T-008's review, recorded
 - [x] Final review (fresh reviewer, Opus) and its fixes
-- [ ] On GitHub: the PR's four checks green; merged
-- [ ] Done (on `develop` after the merge, as for T-007 and T-008): task file to `completed/`, `PLAN.md` checkbox, Status and Log
+- [x] On GitHub: PR #7's four checks green on `02c14ae`; merged as `4c0d5fb`. Copilot's one finding (a late scan done completing the next scan) declined in its thread, into the Backlog
+- [x] Done (on `develop` after the merge, as for T-007 and T-008): task file to `completed/`, `PLAN.md` checkbox, Status and Log
 
 **Rulings** (builder decisions the task leaves open; the final reviewer let each stand):
 - **The timer's token is set on the timer service.** `xTimerPendFunctionCall(vTimerSetTimerID)` is queued between `xTimerStop` and `xTimerChangePeriod`. ESP-IDF 5.2.2's timer service runs an expiry that's due before its queued commands. The stop takes the timer off the active list before the ID changes, so no expiry can post a token it wasn't started with. Cost if wrong: one more timer command per start.

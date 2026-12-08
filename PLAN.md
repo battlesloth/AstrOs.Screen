@@ -4,11 +4,11 @@ Workflow rules: `CLAUDE.md` (Workflow section). Rationale and templates: `.docs/
 
 ## Status
 
-Active:  WiFi that recovers by itself (A): T-007 and T-008 done; T-009–T-011 to go (§ WiFi that recovers by itself (A)). Release pipeline (C): T-001–T-003 done; T-004 held on purpose (Next)
-Now:     T-009 (the WiFi controller task): built, reviewed and benched (every case passes on `1.0.0-dev.116`), on `feature/T-009-wifi-controller-task` awaiting its PR. After the merge: the Done step on `develop`. Also a quick fix: close the purity check's gaps (Jeff, 2026-12-07).
-Next:    T-010 / T-011, and the standalone T-012 and T-013 (T-013 before the first `develop` → `main` merge), then maybe B (UI speed). The first `develop` → `main` merge, which publishes `v1.0.0-RC.1` and closes T-004, waits until A lands (Jeff, 2026-12-05).
+Active:  WiFi that recovers by itself (A): T-007–T-009 done; T-010 and T-011 to go (§ WiFi that recovers by itself (A)). Release pipeline (C): T-001–T-003 done; T-004 held on purpose (Next)
+Now:     T-010 (the password rule and `wifiProven`) or T-011 (failure messages), in its own session; either can go first. Start from the task file's "Notes from T-009's review". Also a quick fix: close the purity check's gaps (Jeff, 2026-12-07).
+Next:    The other of T-010 / T-011, and the standalone T-012 and T-013 (T-013 before the first `develop` → `main` merge), then maybe B (UI speed). The first `develop` → `main` merge, which publishes `v1.0.0-RC.1` and closes T-004, waits until A lands (Jeff, 2026-12-05).
 Blocked: none (`develop` is pushed and protected like AstrOs.ESP's)
-Last:    2026-12-07: T-008 done (PR #6, merged as `c8e4ab5`). Every WiFi reconnect decision is pure code with 51 native tests, plus guard timers at Jeff's ruling. Earlier the same day, T-007 done (PR #5), and project A designed and split into T-007–T-011
+Last:    2026-12-07: T-009 done (PR #7, merged as `4c0d5fb`). WiFi retries forever from its own controller task, amber counts as not connected, and every bench case passes. Earlier the same day, T-008 done (PR #6), T-007 done (PR #5), and project A designed and split into T-007–T-011
 
 ## Release pipeline (C)
 
@@ -59,7 +59,7 @@ Spec: `.docs/specs/20261206-2129-wifi-reconnect-and-failure-messages-design.md` 
 
 - [x] **T-007**: Run native unit tests for pure firmware logic, like AstrOs.ESP (`.docs/tasks/completed/T-007-native-tests.md`). Done 2026-12-07: PR #5, merged as `313d281`. `Native unit tests` is a required check on `main`, `develop` and `release/*`
 - [x] **T-008**: Decide WiFi reconnects in pure code, pinned by native tests (`.docs/tasks/completed/T-008-reconnect-rules.md`). Done 2026-12-07: PR #6, merged as `c8e4ab5`. Contract amended by Jeff: guard timers on `Disconnect` and `Scan`
-- [ ] **T-009**: Retry WiFi forever from a controller task that owns the WiFi state (`.docs/tasks/T-009-wifi-controller-task.md`)
+- [x] **T-009**: Retry WiFi forever from a controller task that owns the WiFi state (`.docs/tasks/completed/T-009-wifi-controller-task.md`). Done 2026-12-07: PR #7, merged as `4c0d5fb`. Benched on the Screen, every case passing
 - [ ] **T-010**: Stop on a wrong WiFi password, remembering which passwords have worked (`.docs/tasks/T-010-wifi-proven-key.md`)
 - [ ] **T-011**: Name the cause when a press fails, and keep the buttons when a sync fails (`.docs/tasks/T-011-failure-messages.md`); can swap with T-010
 
@@ -161,6 +161,25 @@ Spec: `.docs/specs/20261205-1908-panic-stop-and-clear-design.md` (approved 2026-
   - From T-005's review: two front-sends run in reverse order, so a leftover Clear could run after a later Panic and end cleared. Jeff, 2026-12-06: the last tap wins (`PanicSlot` and a single wake-up; CLAUDE.md's Panic button rule)
 
 ## Log
+
+- 2026-12-07: T-009 done (PR #7, merged as `4c0d5fb`); WiFi retries forever from a controller task that owns the WiFi state
+  - `wifiControllerTask` (4096, 9) and its 16-item queue carry out T-008's rules. The event handler and the timer callback only copy and post. `isWifiConnected` is gone: everything reads `LinkState()`, and amber counts as not connected, so a press while reconnecting is refused at once
+  - The timer's token is set on the timer service, between the stop and the restart, so an old expiry can't carry a new token
+  - Fresh review ("with fixes", no Critical, no code defect): the panic-poll criterion amended before the bench
+  - Bench (Jeff, `1.0.0-dev.116`), every case passing:
+    - never red with the access point down, and green within 15 s of its return (case 2's hotspot refused joins for about 13 s first);
+    - the panic polls pause while amber;
+    - a ten-minute outage settles at 10 s waits with no stack warning.
+  - A probe build answered T-008's three questions:
+    - a disconnect on an idle station, or during an attempt, posts no event (the 5 s guard covers it);
+    - a connect while joined does nothing;
+    - a scan start during an attempt fails with `ESP_ERR_WIFI_STATE`.
+  - QA: new `.docs/qa/server-connection.md`, updated from the bench
+  - Backlog:
+    - the 5 s guard on a scan during an attempt;
+    - the carry-out bookkeeping as a PURE lib;
+    - a late scan done completing the next scan (Copilot on PR #7, declined).
+  - Rulings and deferred minors in the task file
 
 - 2026-12-07: Jeff ruled on four open decisions, no code change
   - A Panic Stop the WiFi queue can't take is sent anyway: `wifiTask` drains `PanicSlot` (T-012)
