@@ -69,7 +69,7 @@ Covers `.github/workflows/pr-validation.yml`, `scripts/check-format.sh` and `.gi
 1. `scripts/native-tests.sh` from the repo root.
 2. `cd main && ../scripts/native-tests.sh`
 
-**Expected:** each run ends with `100% tests passed, 0 tests failed out of 60`, exit status 0. The count is 60 as of T-008 (suites `PanicSlot`, `NativeBuild` and `WifiReconnect`), and each new test adds one; cases 4 and 13 refer to it here. Configure output stays hidden unless configure fails. The build goes to `build-native/` (gitignored).
+**Expected:** each run ends with `100% tests passed, 0 tests failed out of 65`, exit status 0. The count is 65 as of T-010 (suites `PanicSlot`, `NativeBuild`, `WifiReconnect` and `WifiCredentials`), and each new test adds one; cases 4 and 13 refer to it here. Configure output stays hidden unless configure fails. The build goes to `build-native/` (gitignored).
 
 ### 12. The purity guard passes
 1. `scripts/check-native-purity.sh`
