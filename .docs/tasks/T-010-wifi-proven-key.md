@@ -94,4 +94,14 @@ This task adds that key, gives boot and the Connect press separate paths, and fi
 
 <!-- Added when work STARTS, not at authoring time. Check off + commit as work proceeds. -->
 
-- [ ]
+- [x] Branch `feature/T-010-wifi-proven-key` off `develop` at `ea55990`
+- [ ] The credentials lib `lib_native/AstrOsWifiCredentials/` and its five `WifiCredentials` tests, each seen failing first
+- [ ] NVS: `wifiProven` written `0` in the credentials' commit, erased on clear; `nvsLoadWifiProven`/`nvsSaveWifiProven` and the two storage-manager methods
+- [ ] The controller: `Init(uiQueue, onProven)`; `markProven` calls it; `passwordRefused` posts the modal
+- [ ] `main.cpp`: the Connect press packs; `wifiTask` unpacks, saves, connects unproven; boot connects with `loadWifiProven()` and saves nothing
+- [ ] `./idf.sh build` and `git status --porcelain`; native tests; purity; clang-format; the `portMAX_DELAY` count
+- [ ] Docs: CLAUDE.md, the task template, `lib_native/README.md`; `.docs/qa/server-connection.md` cases 10–13 and `wifiProven stored` once
+- [ ] Final review (fresh reviewer, Opus) and its fixes
+- [ ] Bench (Jeff): case 12 first (credentials from T-009's firmware), then 10, 11, 9 and 13; the reason codes recorded
+- [ ] On GitHub: the PR's four checks green; merged
+- [ ] Done (on `develop` after the merge, as for T-007–T-009): task file to `completed/`, `PLAN.md` checkbox, Status and Log
