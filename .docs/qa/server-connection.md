@@ -96,15 +96,15 @@ Pinned by T-008's native tests (`ShortDropsRejoinForever`, `ProvenNeverStops`). 
 1. Settings → pick the hotspot → type a wrong password → Connect.
 
 **Expected:**
-- `Joining <ssid>`, then `Disconnected, reason N`, `Retrying in 1000 ms`, another `Joining`, and a second `Disconnected, reason N`. Then `WiFi off` and `Password for <ssid> refused twice: stopped`.
+- `Joining <ssid>`, then `Disconnected, reason N`, `Retrying in 1000 ms`, another `Joining`, and a second refusal. Then `WiFi off` and `Password for <ssid> refused twice: stopped`, within about 15 s of the press. A phone hotspot often answers `205` (connection failed) between the two refusals (on the T-010 bench: `15`, `205`, `15`): `205` neither counts nor resets the count, so the stop comes at the second refusal, one retry later.
 - The button turns red, and the modal reads `Couldn't join <ssid>: check the password`.
 - No more `Joining` after that: the Screen waits for a Connect press.
-- **Record the reason codes.** T-008's rules count 15 (4-way handshake timeout), 202 (auth fail) and 204 (handshake timeout) as a refused password. If the log shows another code, and the Screen keeps retrying in amber instead of stopping, the set changes in T-008's lib, with a test.
+- **Record the reason codes.** T-008's rules count 15 (4-way handshake timeout), 202 (auth fail) and 204 (handshake timeout) as a refused password. The T-010 bench saw 15 and 204. If the log shows another code, and the Screen keeps retrying in amber instead of stopping, the set changes in T-008's lib, with a test.
 
 ### 11. Reboot after a wrong password
 1. After case 10, tap RESET.
 
-**Expected:** `Saved network <ssid>, proven: no` (`AstrOs Screen`), then the same two refusals, red and the same modal. Not amber forever.
+**Expected:** `Saved network <ssid>, proven: no` (`AstrOs Screen`), then two refusals (the codes may differ from case 10's, and a `205` may come between them), red and the same modal. Not amber forever.
 
 ### 12. Field upgrade
 1. With firmware from before T-010 (T-009's), Connect to the hotspot, so its credentials are saved with no `wifiProven` key.
@@ -120,6 +120,8 @@ Pinned by T-008's native tests (`ShortDropsRejoinForever`, `ProvenNeverStops`). 
 4. Afterwards, set the hotspot's usual password back, and Connect again.
 
 **Expected:** green after the press, with `pwd_len` the full length (11 for the example), and `wifiProven stored`. Green again after the reboot (`proven: yes`). Before T-010 the password was cut at the first `:` and never joined.
+
+While step 1 changes the hotspot's password, the Screen still holds the old, proven one: refusals then (`15` and the like) keep it amber and retrying, never red. Only an unproven password stops.
 
 ## Edge cases / negative tests
 
