@@ -13,6 +13,7 @@
 #include "httpclient/astros_http_client.hpp"
 #include <panic_slot.hpp>
 #include <wifi_credentials.hpp>
+#include <request_messages.hpp>
 
 #include <atomic>
 
@@ -52,6 +53,7 @@ void uiInitCallback(void *arg);
 void clearLoadingScreenCallback(void *arg);
 void panicStateTimerCallback(void *arg);
 void postPanicStateCheck();
+bool refuseUnlessConnected(RequestKind kind);
 void onWifiProven();
 void setButtonNames();
 
@@ -319,34 +321,50 @@ void wifiTask(void *arg)
             case AstrOsWifiMessageType::DISCONNECT:
                 ESP_LOGI(TAG, "Disconnecting from wifi network");
                 break;
+            // A request queued while connected is refused if WiFi dropped before its turn, so it never fires late.
             case AstrOsWifiMessageType::SYNC_SCRIPTS:
             {
+                if (refuseUnlessConnected(RequestKind::Sync))
+                {
+                    break;
+                }
                 ESP_LOGI(TAG, "Syncing scripts");
                 httpClient.SendSyncRequest();
                 break;
             }
             case AstrOsWifiMessageType::SCRIPT_COMMAND:
             {
+                if (refuseUnlessConnected(RequestKind::Script))
+                {
+                    ESP_LOGI(TAG, "Script command %s not sent: WiFi isn't connected", msg.message);
+                    break;
+                }
                 ESP_LOGI(TAG, "Sending script command %s", msg.message);
                 httpClient.SendScriptCommand(msg.message);
                 break;
             }
             case AstrOsWifiMessageType::PANIC_BUTTON:
             {
-                PanicAction action = panicSlot.Take();
-                if (action == PanicAction::STOP)
+                PanicAction action = panicSlot.Take(); // emptied even when refused, so the next tap wakes us again
+                if (action == PanicAction::NONE)
                 {
-                    ESP_LOGI(TAG, "Sending panic stop");
-                    httpClient.SendPanicStop();
+                    break;
                 }
-                else if (action == PanicAction::CLEAR)
+                RequestKind kind = action == PanicAction::CLEAR ? RequestKind::ClearPanic : RequestKind::PanicStop;
+                if (refuseUnlessConnected(kind))
+                {
+                    ESP_LOGW(TAG, "Panic button not sent: WiFi isn't connected");
+                    break;
+                }
+                if (kind == RequestKind::ClearPanic)
                 {
                     ESP_LOGI(TAG, "Sending clear panic");
                     httpClient.SendPanicClear();
                 }
                 else
                 {
-                    break;
+                    ESP_LOGI(TAG, "Sending panic stop");
+                    httpClient.SendPanicStop();
                 }
                 httpClient.CheckPanicState();
                 break;
@@ -354,6 +372,10 @@ void wifiTask(void *arg)
             case AstrOsWifiMessageType::PANIC_STATE_CHECK:
             {
                 panicCheckPending = false;
+                if (wifiController.LinkState() != WifiLinkState::Connected) // a failed check is never shown
+                {
+                    break;
+                }
                 httpClient.CheckPanicState();
                 break;
             }
@@ -582,19 +604,6 @@ void setButtonNames()
     setButtonNameFromString(ui_mainscreen_lblscript9, script.GetScriptName(9));
 }
 
-void sendNotConnectedMessage()
-{
-    astros_ui_message_t msg;
-    msg.type = AstrOsUiMessageType::MODAL_MESSAGE;
-    msg.message = (char *)malloc(24);
-    memcpy(msg.message, "Not connected to wifi", 24);
-
-    if (xQueueSend(uiQueue, &msg, pdMS_TO_TICKS(500)) != pdTRUE)
-    {
-        free(msg.message);
-    }
-}
-
 void sendModalMessage(const char *text)
 {
     astros_ui_message_t msg;
@@ -607,12 +616,22 @@ void sendModalMessage(const char *text)
     }
 }
 
+// Posts refusedMessage and returns true while WiFi isn't connected (amber or red). Press handlers and wifiTask.
+bool refuseUnlessConnected(RequestKind kind)
+{
+    std::string refused = refusedMessage(kind, wifiController.LinkState());
+    if (refused.empty())
+    {
+        return false;
+    }
+    sendModalMessage(refused.c_str());
+    return true;
+}
+
 void sendScriptToQueue(std::string scriptId)
 {
-
-    if (wifiController.LinkState() != WifiLinkState::Connected)
+    if (refuseUnlessConnected(RequestKind::Script))
     {
-        sendNotConnectedMessage();
         return;
     }
 
@@ -680,14 +699,12 @@ void onScript9(lv_event_t *e)
 }
 void onPanicStop(lv_event_t *e)
 {
-
-    if (wifiController.LinkState() != WifiLinkState::Connected)
+    // The button reads "clear panic" while isPanicked is set.
+    if (refuseUnlessConnected(isPanicked ? RequestKind::ClearPanic : RequestKind::PanicStop))
     {
-        sendNotConnectedMessage();
         return;
     }
 
-    // The button reads "clear panic" while isPanicked is set.
     if (!panicSlot.Request(isPanicked ? PanicAction::CLEAR : PanicAction::STOP))
     {
         return; // a wake-up is already queued, and it sends this tap's action
@@ -805,9 +822,8 @@ void onUseGatewayUnchecked(lv_event_t *e)
 
 void onSyncScripts(lv_event_t *e)
 {
-    if (wifiController.LinkState() != WifiLinkState::Connected)
+    if (refuseUnlessConnected(RequestKind::Sync))
     {
-        sendNotConnectedMessage();
         return;
     }
 
