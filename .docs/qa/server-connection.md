@@ -5,7 +5,7 @@ Covers the Screen's WiFi and its requests to the Server: joining, retrying after
 - A new password that's refused twice stops with red and a message; the `wifiProven` key remembers whether the saved password has ever worked, so boot follows the same rule (T-010).
 - A press refused for WiFi says whether it's reconnecting or off. A failed request names its cause: the Server's IP, no answer, the API key, a status, or WiFi dropping. Each request shows one modal, and a failed sync keeps the buttons (T-011).
 
-The decisions themselves (waits, the 30 s abandon, guards, scans during attempts, stale timers) are pinned by T-008's native tests (`scripts/native-tests.sh`, suite `WifiReconnect`). This plan covers the wiring on the Screen. Run it after any change to `main/wifi_controller/`, `lib_native/AstrOsWifiReconnect/`, the `WIFI_*` cases in `uiUpdateTask`, or what reads `LinkState()`. Run cases 4, 5 and 14–18 after any change to `lib_native/AstrOsRequestMessages/` (pinned by suite `RequestMessages`), `main/httpclient/`, or the refusals in `main.cpp` (`refuseUnlessConnected`, at the press and in `wifiTask`). Run cases 9–13 after any change to `wifiProven` (`main/storage/`), the credentials payload (`lib_native/AstrOsWifiCredentials/`, pinned by suite `WifiCredentials`), `onWifiConnect`, `wifiTask`'s `CONNECT` case, or the boot path.
+The decisions themselves (waits, the 30 s abandon, guards, scans during attempts, stale timers) are pinned by T-008's native tests (`scripts/native-tests.sh`, suite `WifiReconnect`). This plan covers the wiring on the Screen. Run it after any change to `main/wifi_controller/`, `lib_native/AstrOsWifiReconnect/`, the `WIFI_*` cases in `uiUpdateTask`, or what reads `LinkState()`. Run cases 4, 5 and 14–19 after any change to `lib_native/AstrOsRequestMessages/` (pinned by suite `RequestMessages`), `main/httpclient/`, or the refusals in `main.cpp` (`refuseUnlessConnected`, at the press and in `wifiTask`). Run cases 9–13 after any change to `wifiProven` (`main/storage/`), the credentials payload (`lib_native/AstrOsWifiCredentials/`, pinned by suite `WifiCredentials`), `onWifiConnect`, `wifiTask`'s `CONNECT` case, or the boot path.
 
 ## Preconditions
 
@@ -16,7 +16,7 @@ The decisions themselves (waits, the 30 s abandon, guards, scans during attempts
 - Joining the hotspot replaces the saved WiFi. **Afterwards, re-enter the usual network** in Settings and press Connect.
 - Colors: green (143, 206, 0) connected; amber (255, 192, 0) connecting or retrying; red (184, 28, 28) off. The same color shows on the main screen's WiFi button and the settings screen's Connect button.
 - Log lines quoted below are from the controller (`AstrOs Wifi Controller`) unless they say otherwise.
-- **For cases 14–18:** Settings' "Using WiFi Router" and Server IP, to point the Screen elsewhere, and the API key field. Restore all three afterwards. Every modal logs `Received UI message: 8` (`AstrOs Screen`), which is how case 17 counts them.
+- **For cases 14–19:** Settings' "Using WiFi Router" and Server IP, to point the Screen elsewhere, and the API key field. Restore all three afterwards. Every modal logs `Received UI message: 8` (`AstrOs Screen`), which is how case 17 counts them.
 
 ## Test cases
 
@@ -190,6 +190,37 @@ Restore the key, and Sync once to confirm it works again (`Sync Complete`).
 
 Restore the Server IP.
 
+### 19. A sync cut off mid-body
+ESP-IDF returns success when a body stops short of its `Content-Length` (a timeout, or a close mid-body), so the Screen checks the length itself (T-011 review).
+1. On the laptop, stop socat, then run a server that sends a 200 with `Content-Length: 1000` and only the start of a body, then goes quiet:
+   ```bash
+   cat > /tmp/cutoff.py <<'PY'
+   import socket, threading, time
+   def serve(c):
+       c.recv(4096)
+       c.sendall(b'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n{"pages":[[')
+       time.sleep(30)
+       c.close()
+   s = socket.socket()
+   s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+   s.bind(('', 80))
+   s.listen(8)
+   while True:
+       c, _ = s.accept()
+       threading.Thread(target=serve, args=(c,), daemon=True).start()
+   PY
+   sudo python3 /tmp/cutoff.py
+   ```
+2. Green, with buttons from a real sync. Router mode, Server IP the laptop's. Press Sync in Settings.
+3. Tap RESET.
+
+**Expected:**
+- About 10 s after the press (the sync's timeout), `Sync failed: the Server at <ip> didn't answer`. The log has `Sync body cut off before its Content-Length (1000)` and `Sync request ended: ESP_OK, status 200`, and no `Received data:` and no `Received UI message: 10`.
+- The buttons keep their names, and still do after the reboot. (Without the check: `Sync Complete`, and every button reads "None".)
+- The panic-state polls fail quietly meanwhile (`Panic state check failed: unreadable response`).
+
+Stop the server, restart socat, and Sync once (`Sync Complete`).
+
 ## Edge cases / negative tests
 
 - **Connect with no network picked:** an empty dropdown and Connect logs `Connect with no network selected: ignored`, saves nothing, and changes nothing on screen (T-010). Before, the empty SSID was saved and, since T-009, retried in amber forever.
@@ -199,5 +230,5 @@ Restore the Server IP.
 - **Got IP outside an attempt:** `Got IP outside an attempt: ignored` (a warning) should never appear. ESP-IDF joins only when the controller asks: it never rejoins by itself, and `esp_wifi_connect()` while joined returns `ESP_OK` and does nothing (T-009's bench probe). If it does appear, an item was lost from the controller's queue. The Screen stays amber while joined until the next attempt's 30 s limit drops the link and it rejoins: up to about a minute. Record it with the lines before it.
 - **A timer that fires after a join, a scan or a stop:** each join, and each attempt a wrong password ends (case 10), leaves its attempt's 30 s limit running, and a scan while connected leaves its 15 s guard running. A `Timer N fired` with nothing after it, 30 s after `Joining` or 15 s after `Scanning`, is one of those, ignored as stale. Expected, not a fault.
 - **A request that fails some other way** (not a connect failure or a missing reply) shows its old text (`Failed to send script command`, `Failed to send sync request`, `Failed to send panic stop command` or `Failed to send clear panic command`), and the log names the error: `HTTP request failed: <name>`. Record the name if it appears.
-- **A failed sync with a body** (a 500's error page, a 401's "Unauthorized") never reaches `scripts.json`: only a 2xx is saved (case 16).
+- **A failed sync with a body** (a 500's error page, a 401's "Unauthorized") never reaches `scripts.json`: only a complete 2xx body is saved (cases 16 and 19).
 - **Timer or queue failures:** `Timer start failed`, `Timer stop failed` or `Controller queue full` should never appear. If one does, the controller may stall until the next press; record the lines around it.

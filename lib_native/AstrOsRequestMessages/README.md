@@ -6,7 +6,7 @@ The modal texts for the Screen's HTTP requests (T-011): a script press, Sync, Pa
 
 - **Before sending** (at the press, and again when `wifiTask` dequeues it): `refusedMessage(kind, wifiController.LinkState())`. A non-empty text means WiFi isn't connected. Post it and don't send.
 - **After `esp_http_client_perform()`:** sort its `esp_err_t` into a `RequestOutcome` (`classifyHttpError` in `main/httpclient/`), read the status, and post exactly one modal: `resultMessage(kind, outcome, status, wifiController.LinkState(), destination)`. The WiFi state is read *after* the request, so a failure that came with a drop names WiFi rather than the Server.
-- **A sync's body** is saved as `scripts.json` only when `shouldSaveSync(outcome, status)`: `Sent` with a 2xx. A 401's "Unauthorized" never replaces the buttons.
+- **A sync's body** is saved as `scripts.json` only when `shouldSaveSync(outcome, status)`: `Sent` with a 2xx. A 401's "Unauthorized" never replaces the buttons. ESP-IDF reports success for a body cut short of its `Content-Length`, so `SendSyncRequest` passes such a 2xx as `NoReply` (`esp_http_client_is_complete_data_received`).
 
 ## The rules behind the texts
 

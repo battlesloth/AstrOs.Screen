@@ -86,9 +86,19 @@ void AstrOsHttpClient::SendSyncRequest()
 
     esp_err_t err = esp_http_client_perform(client);
     int status = esp_http_client_get_status_code(client);
+    // perform() returns ESP_OK when a body stops short of its Content-Length (a timeout or a close mid-body). A 2xx cut
+    // off like that is a sync that didn't finish answering, so it isn't saved. A body with no declared length can't be
+    // checked.
+    int64_t contentLength = esp_http_client_get_content_length(client);
+    bool cutOff = err == ESP_OK && status >= 200 && status <= 299 && contentLength >= 0 &&
+                  !esp_http_client_is_complete_data_received(client);
     esp_http_client_cleanup(client);
 
-    RequestOutcome outcome = classifyHttpError(err);
+    RequestOutcome outcome = cutOff ? RequestOutcome::NoReply : classifyHttpError(err);
+    if (cutOff)
+    {
+        ESP_LOGW(TAG, "Sync body cut off before its Content-Length (%lld)", contentLength);
+    }
     ESP_LOGI(TAG, "Sync request ended: %s, status %d", esp_err_to_name(err), status);
 
     // A failed sync (a 401's "Unauthorized", a 500) leaves scripts.json and the buttons as they were.
