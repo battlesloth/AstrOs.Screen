@@ -1,11 +1,11 @@
 # QA: WiFi and the connection to the Server
 
-Covers the Screen's WiFi: joining, retrying after a drop or a boot with the access point down, the status color, scanning, and presses while WiFi is down.
+Covers the Screen's WiFi and its requests to the Server: joining, retrying after a drop or a boot with the access point down, the status color, scanning, presses while WiFi is down, and what a failed request says.
 - The WiFi controller task retries forever and owns the status (T-009).
 - A new password that's refused twice stops with red and a message; the `wifiProven` key remembers whether the saved password has ever worked, so boot follows the same rule (T-010).
-- The failure messages (T-011) extend this plan.
+- A press refused for WiFi says whether it's reconnecting or off. A failed request names its cause: the Server's IP, no answer, the API key, a status, or WiFi dropping. Each request shows one modal, and a failed sync keeps the buttons (T-011).
 
-The decisions themselves (waits, the 30 s abandon, guards, scans during attempts, stale timers) are pinned by T-008's native tests (`scripts/native-tests.sh`, suite `WifiReconnect`). This plan covers the wiring on the Screen. Run it after any change to `main/wifi_controller/`, `lib_native/AstrOsWifiReconnect/`, the `WIFI_*` cases in `uiUpdateTask`, or what reads `LinkState()`. Run cases 9–13 after any change to `wifiProven` (`main/storage/`), the credentials payload (`lib_native/AstrOsWifiCredentials/`, pinned by suite `WifiCredentials`), `onWifiConnect`, `wifiTask`'s `CONNECT` case, or the boot path.
+The decisions themselves (waits, the 30 s abandon, guards, scans during attempts, stale timers) are pinned by T-008's native tests (`scripts/native-tests.sh`, suite `WifiReconnect`). This plan covers the wiring on the Screen. Run it after any change to `main/wifi_controller/`, `lib_native/AstrOsWifiReconnect/`, the `WIFI_*` cases in `uiUpdateTask`, or what reads `LinkState()`. Run cases 4, 5 and 14–18 after any change to `lib_native/AstrOsRequestMessages/` (pinned by suite `RequestMessages`), `main/httpclient/`, or the refusals in `main.cpp` (`refuseUnlessConnected`, at the press and in `wifiTask`). Run cases 9–13 after any change to `wifiProven` (`main/storage/`), the credentials payload (`lib_native/AstrOsWifiCredentials/`, pinned by suite `WifiCredentials`), `onWifiConnect`, `wifiTask`'s `CONNECT` case, or the boot path.
 
 ## Preconditions
 
@@ -16,6 +16,7 @@ The decisions themselves (waits, the 30 s abandon, guards, scans during attempts
 - Joining the hotspot replaces the saved WiFi. **Afterwards, re-enter the usual network** in Settings and press Connect.
 - Colors: green (143, 206, 0) connected; amber (255, 192, 0) connecting or retrying; red (184, 28, 28) off. The same color shows on the main screen's WiFi button and the settings screen's Connect button.
 - Log lines quoted below are from the controller (`AstrOs Wifi Controller`) unless they say otherwise.
+- **For cases 14–18:** Settings' "Using WiFi Router" and Server IP, to point the Screen elsewhere, and the API key field. Restore all three afterwards. Every modal logs `Received UI message: 8` (`AstrOs Screen`), which is how case 17 counts them.
 
 ## Test cases
 
@@ -27,7 +28,7 @@ The decisions themselves (waits, the 30 s abandon, guards, scans during attempts
 **Expected:**
 - After boot: `WiFi connecting`, then a repeating cycle of `Joining <ssid>`, `Disconnected, reason 201` (no access point found, about 2.4 s later), `Retrying in N ms`, and `Timer N fired`. The waits run 1000, 2000, 4000, 8000, then 10000 ms every time after.
 - The button stays amber throughout, never red. (Before T-009 it went red for good at about 16 s.)
-- Green within about 15 s of the hotspot returning, with no press: `Associated, waiting for an IP address`, `Got IP, gateway <ip>`, `WiFi connected, gateway <ip>`. Then the HTTP client logs `Gateway set to: <ip>`, and a panic-state check follows.
+- Green within about 15 s of the hotspot returning, with no press: `Associated, waiting for an IP address`, `Got IP, gateway <ip>`, `WiFi connected, gateway <ip>`, then a panic-state check. (Since T-011 the HTTP client reads the gateway from the controller, so the old `Gateway set to: <ip>` line is gone.)
 
 ### 2. Long drop while connected
 1. Green. Hotspot off for 60 s. Note the drop time and the time the button turns amber.
@@ -45,9 +46,22 @@ Pinned by T-008's native tests (`ShortDropsRejoinForever`, `ProvenNeverStops`). 
 **Expected:** every round returns to green by itself. (Before T-009, the fifth retry since power-on was the last.)
 
 ### 4. A press while amber
-1. During case 2's outage (amber), press a script button, then Sync in Settings, then Panic Stop.
+1. During case 2's outage (amber), press a script button, then Sync in Settings.
 
-**Expected:** each shows `Not connected to wifi` at once, with no 5 s wait, and the log shows no `Sending script command`, `Syncing scripts` or `Sending panic stop`. (T-011 rewrites the message to "WiFi is reconnecting…".)
+**Expected:** each shows `WiFi is reconnecting. Try again in a moment` at once, with no 5 s wait, and the log shows no `Sending script command` or `Syncing scripts`.
+
+2. Red (a wrong password, as in case 10): press a script button.
+
+**Expected:** `Not connected to WiFi`, at once.
+
+### 5. Panic while amber
+1. During case 2's outage (amber), press Panic Stop.
+
+**Expected:** `Panic Stop NOT sent: WiFi is reconnecting` at once, and no `Sending panic stop`. Tapping again gives the same modal: a refused tap leaves nothing queued.
+
+2. While the Server is panicked (the button reads `clear panic`; panic from the web UI and wait for it), drop WiFi again and tap the button.
+
+**Expected:** `Clear Panic NOT sent: WiFi is reconnecting`. At red instead of amber, either button says `… NOT sent: not connected to WiFi`. Clear panic afterwards.
 
 ### 6. Scan while connected
 1. Green. Settings → Scan.
@@ -123,6 +137,59 @@ Pinned by T-008's native tests (`ShortDropsRejoinForever`, `ProvenNeverStops`). 
 
 While step 1 changes the hotspot's password, the Screen still holds the old, proven one: refusals then (`15` and the like) keep it amber and retrying, never red. Only an unproven password stops.
 
+### 14. Server off, or a wrong server IP
+1. Green, router mode. Set Server IP to an address on the Screen's subnet that nothing answers (check with `ping` from the laptop). Leave the field. Press a script button.
+2. Press Sync in Settings, then Panic Stop.
+3. Set Server IP back to the laptop's, and stop the Server there (on Jeff's bench, stop socat), so the host answers but nothing listens. Press a script button.
+
+**Expected:**
+- Step 1: after the connect timeout (about 5 s), `Can't reach the Server at <ip>` with the IP set. The log has `HTTP request failed: ESP_ERR_HTTP_CONNECT`.
+- Step 2: `Sync failed: can't reach the Server at <ip>` (about 10 s), then `Panic Stop NOT sent: can't reach the Server at <ip>`.
+- Step 3: the same script text with the laptop's IP, within about 2 s: the connection is refused at once (a panic-state check may be in flight first).
+
+Restart the Server.
+
+### 15. Server doesn't answer
+1. On the laptop, stop socat (it holds port 80), then listen on port 80 without answering: `sudo nc -lk 80`. If that `nc` lacks `-k`: `sudo python3 -c "import socket,time; s=socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(('', 80)); s.listen(16); time.sleep(1e9)"`.
+2. Router mode, Server IP the laptop's. Press a script button, then Panic Stop.
+
+**Expected:**
+- About 5 s after the press, `The Server at <ip> didn't answer`. The log has `HTTP request failed: ESP_ERR_HTTP_EAGAIN` (the blocking client's read timeout).
+- Panic Stop: `Panic Stop may not have arrived: the Server at <ip> didn't answer`.
+- The panic-state polls fail quietly meanwhile (`Panic state check failed`, never a modal).
+
+Stop the listener and restart socat.
+
+### 16. Wrong API key
+1. Green, reaching the Server, with buttons from a sync. In Settings, change one character of the API key and leave the field.
+2. Press a script button.
+3. Press Sync in Settings.
+4. Tap RESET.
+
+**Expected:**
+- Step 2: `The Server refused the API key (401). Check it on the Server's Utility page`.
+- Step 3: `Sync failed: the Server refused the API key (401). Check it on the Server's Utility page`. The log has `Sync request ended: ESP_OK, status 401`, and no `Received data:` and no `Received UI message: 10`. The buttons keep their names.
+- Step 4: after the reboot, the buttons still have their names: `scripts.json` wasn't overwritten. (Before T-011 the 401's body, "Unauthorized", was saved and every button read "None".)
+
+Restore the key, and Sync once to confirm it works again (`Sync Complete`).
+
+### 17. One modal per failed request
+1. Repeat one press from each of cases 14, 15 and 16, counting `Received UI message: 8` lines in the log after each.
+
+**Expected:** exactly one per press, and the modal's text doesn't change while it's up. (Before T-011, a failed script or sync could post two: one from the HTTP event handler, one after the request.)
+
+### 18. Dropped while queued
+1. Green, router mode, Server IP an address nothing answers (case 14, step 1), so each script takes about 5 s to fail.
+2. Press five script buttons in quick succession, then turn the hotspot off at once.
+3. After the presses are all answered, turn the hotspot on and wait for green.
+
+**Expected:**
+- The script in flight when the drop is noticed (amber, about 6 s after the hotspot goes off) fails with `Script NOT sent: WiFi dropped`, or with `Can't reach the Server at <ip>` if it failed before the Screen noticed. That's the known limit: ESP-IDF reports a vanished access point only at its beacon timeout.
+- Once amber, each press still queued shows `WiFi is reconnecting. Try again in a moment` at once, and logs `Script command <id> not sent: WiFi isn't connected` (`AstrOs Screen`).
+- After the rejoin, no `Sending script command`: nothing fires late.
+
+Restore the Server IP.
+
 ## Edge cases / negative tests
 
 - **Connect with no network picked:** an empty dropdown and Connect logs `Connect with no network selected: ignored`, saves nothing, and changes nothing on screen (T-010). Before, the empty SSID was saved and, since T-009, retried in amber forever.
@@ -131,4 +198,6 @@ While step 1 changes the hotspot's password, the Screen still holds the old, pro
 - **A late scan done:** a scan whose done never comes is stopped after 15 s (`No scan done after 15000 ms: scan stopped`), and the spinner stops. A scan done that comes after that logs `Scan done after its guard: results dropped`. Neither should appear on a healthy bench; record it if it does.
 - **Got IP outside an attempt:** `Got IP outside an attempt: ignored` (a warning) should never appear. ESP-IDF joins only when the controller asks: it never rejoins by itself, and `esp_wifi_connect()` while joined returns `ESP_OK` and does nothing (T-009's bench probe). If it does appear, an item was lost from the controller's queue. The Screen stays amber while joined until the next attempt's 30 s limit drops the link and it rejoins: up to about a minute. Record it with the lines before it.
 - **A timer that fires after a join, a scan or a stop:** each join, and each attempt a wrong password ends (case 10), leaves its attempt's 30 s limit running, and a scan while connected leaves its 15 s guard running. A `Timer N fired` with nothing after it, 30 s after `Joining` or 15 s after `Scanning`, is one of those, ignored as stale. Expected, not a fault.
+- **A request that fails some other way** (not a connect failure or a missing reply) shows its old text (`Failed to send script command`, `Failed to send sync request`, `Failed to send panic stop command` or `Failed to send clear panic command`), and the log names the error: `HTTP request failed: <name>`. Record the name if it appears.
+- **A failed sync with a body** (a 500's error page, a 401's "Unauthorized") never reaches `scripts.json`: only a 2xx is saved (case 16).
 - **Timer or queue failures:** `Timer start failed`, `Timer stop failed` or `Controller queue full` should never appear. If one does, the controller may stall until the next press; record the lines around it.
