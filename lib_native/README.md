@@ -12,10 +12,10 @@ The layout follows AstrOs.ESP's `lib_native/`, so tests read the same way in bot
 No file here includes a header matching:
 
 ```
-#include[[:space:]]*[<"](freertos/|esp_|driver/|nvs_|sdmmc_|lvgl|cJSON)
+^[[:space:]]*#[[:space:]]*include[[:space:]]*[<"](freertos/|esp_|driver/|nvs_|sdmmc_|lvgl|cJSON|sdkconfig|soc/|hal/|lwip/|mbedtls/)
 ```
 
-That's AstrOs.ESP's list, plus LVGL and cJSON, which the host build doesn't have. `scripts/check-native-purity.sh` enforces it, in CI and locally.
+That's AstrOs.ESP's list, plus the headers the host build doesn't have: LVGL, cJSON, `sdkconfig.h`, and ESP-IDF's `soc/`, `hal/`, `lwip/` and `mbedtls/`. `scripts/check-native-purity.sh` enforces it, in CI and locally, and treats a grep error (an unreadable file) as a failure, not a pass.
 
 The native build compiles like the firmware: `gnu++2b`, no exceptions, no RTTI, unsigned `char` (`test/test_native/native_build_tests.cpp` pins them). It can't match the target's 4-byte `long`, `size_t` and pointers, so use fixed-width types (`uint32_t` …) where width matters.
 
