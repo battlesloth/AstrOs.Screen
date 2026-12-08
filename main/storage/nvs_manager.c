@@ -56,7 +56,9 @@ bool nvsSaveServiceConfig(svc_config_t config)
         return false;
     }
 
-    err = nvs_set_u8(nvsHandle, "wifiProven", 0); // these credentials haven't joined yet
+    // These credentials haven't joined yet. Written last: NVS keys aren't atomic together, and a power cut before
+    // this line leaves a stale 1 on the new credentials (amber until fixed), never a 0 on old proven ones.
+    err = nvs_set_u8(nvsHandle, "wifiProven", 0);
     if (logError(TAG, __FUNCTION__, __LINE__, err))
     {
         nvs_close(nvsHandle);

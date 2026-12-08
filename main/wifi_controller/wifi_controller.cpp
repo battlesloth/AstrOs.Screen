@@ -300,7 +300,8 @@ void WifiController::Carry(WifiAction action)
     }
 }
 
-// passwordRefused and markProven never come while every network counts as proven (T-010 acts on them).
+// The flags on any action: the state first (the button's color), then markProven (store wifiProven = 1), then
+// passwordRefused (the modal).
 void WifiController::Report(const WifiAction &action)
 {
     if (action.stateChanged)

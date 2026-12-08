@@ -86,14 +86,17 @@ Pinned by T-008's native tests (`ShortDropsRejoinForever`, `ProvenNeverStops`). 
 3. Wait 30 s, then hotspot on.
 
 **Expected:**
-- Step 1: `Connecting to wifi network` (the main task), then the controller's `Connect to <ssid>, pwd_len:N`, and green. Right after `WiFi connected`, the main task logs `wifiProven stored`, **once**.
-- After the reboot: `Saved network <ssid>, proven: yes` (the main task), then amber and retrying (the case 1 cycle), never red. Green when the hotspot returns, with **no** second `wifiProven stored`: the key is written once per new password, never per join.
+- Step 1: `Connecting to wifi network` (`AstrOs Screen`), then the controller's `Connect to <ssid>, pwd_len:N`, and green. Right after `WiFi connected`, `wifiProven stored` (`AstrOs Screen`), **once**. On the next controller item (usually the attempt's stale timer, 30 s later), no `Wifi Controller Task Stack HWM`: that's the first flash write on the controller's stack.
+- After the reboot: `Saved network <ssid>, proven: yes` (`AstrOs Screen`), then amber and retrying (the case 1 cycle), never red. Green when the hotspot returns, with **no** second `wifiProven stored`: the key is written once per new password, never per join.
+4. Tap RESET once more, with the hotspot on.
+
+**Expected (step 4):** `Saved network <ssid>, proven: yes` again, and green with no `wifiProven stored`. This catches a boot that re-saves the credentials before reading the key, which steps 2–3 alone would miss.
 
 ### 10. Wrong password
 1. Settings → pick the hotspot → type a wrong password → Connect.
 
 **Expected:**
-- `Joining <ssid>`, then `Disconnected, reason N`, `Retrying in 1000 ms`, another `Joining`, and a second `Disconnected, reason N`. Then `Password for <ssid> refused twice: stopped` and `WiFi off`.
+- `Joining <ssid>`, then `Disconnected, reason N`, `Retrying in 1000 ms`, another `Joining`, and a second `Disconnected, reason N`. Then `WiFi off` and `Password for <ssid> refused twice: stopped`.
 - The button turns red, and the modal reads `Couldn't join <ssid>: check the password`.
 - No more `Joining` after that: the Screen waits for a Connect press.
 - **Record the reason codes.** T-008's rules count 15 (4-way handshake timeout), 202 (auth fail) and 204 (handshake timeout) as a refused password. If the log shows another code, and the Screen keeps retrying in amber instead of stopping, the set changes in T-008's lib, with a test.
@@ -101,7 +104,7 @@ Pinned by T-008's native tests (`ShortDropsRejoinForever`, `ProvenNeverStops`). 
 ### 11. Reboot after a wrong password
 1. After case 10, tap RESET.
 
-**Expected:** `Saved network <ssid>, proven: no`, then the same two refusals, red and the same modal. Not amber forever.
+**Expected:** `Saved network <ssid>, proven: no` (`AstrOs Screen`), then the same two refusals, red and the same modal. Not amber forever.
 
 ### 12. Field upgrade
 1. With firmware from before T-010 (T-009's), Connect to the hotspot, so its credentials are saved with no `wifiProven` key.
@@ -125,5 +128,5 @@ Pinned by T-008's native tests (`ShortDropsRejoinForever`, `ProvenNeverStops`). 
 
 - **A late scan done:** a scan whose done never comes is stopped after 15 s (`No scan done after 15000 ms: scan stopped`), and the spinner stops. A scan done that comes after that logs `Scan done after its guard: results dropped`. Neither should appear on a healthy bench; record it if it does.
 - **Got IP outside an attempt:** `Got IP outside an attempt: ignored` (a warning) should never appear. ESP-IDF joins only when the controller asks: it never rejoins by itself, and `esp_wifi_connect()` while joined returns `ESP_OK` and does nothing (T-009's bench probe). If it does appear, an item was lost from the controller's queue. The Screen stays amber while joined until the next attempt's 30 s limit drops the link and it rejoins: up to about a minute. Record it with the lines before it.
-- **A timer that fires after a join or a scan:** each join leaves its attempt's 30 s limit running, and a scan while connected leaves its 15 s guard running. A `Timer N fired` with nothing after it, 30 s after `Joining` or 15 s after `Scanning`, is one of those, ignored as stale. Expected, not a fault.
+- **A timer that fires after a join, a scan or a stop:** each join, and each attempt a wrong password ends (case 10), leaves its attempt's 30 s limit running, and a scan while connected leaves its 15 s guard running. A `Timer N fired` with nothing after it, 30 s after `Joining` or 15 s after `Scanning`, is one of those, ignored as stale. Expected, not a fault.
 - **Timer or queue failures:** `Timer start failed`, `Timer stop failed` or `Controller queue full` should never appear. If one does, the controller may stall until the next press; record the lines around it.
