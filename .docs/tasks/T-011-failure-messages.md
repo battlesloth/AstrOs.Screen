@@ -111,10 +111,10 @@ std::string panicFailureMessage(const char *action, int status);
 
 ## Acceptance criteria
 
-- [ ] `scripts/native-tests.sh` passes with every `RequestMessages` test, each seen failing first; `scripts/check-native-purity.sh` passes.
-- [ ] `./idf.sh build` passes, and `git status --porcelain` is clean afterwards.
-- [ ] No HTTP event handler posts to `uiQueue` (code read), and each request posts exactly one modal.
-- [ ] `getDestination()` reads `wifiController.Gateway()` in gateway mode, and nothing calls `SetGateway` (code read: `grep -rn SetGateway main/` finds nothing).
+- [x] `scripts/native-tests.sh` passes with every `RequestMessages` test, each seen failing first; `scripts/check-native-purity.sh` passes.
+- [x] `./idf.sh build` passes, and `git status --porcelain` is clean afterwards.
+- [x] No HTTP event handler posts to `uiQueue` (code read), and each request posts exactly one modal.
+- [x] `getDestination()` reads `wifiController.Gateway()` in gateway mode, and nothing calls `SetGateway` (code read: `grep -rn SetGateway main/` finds nothing).
 - [ ] **Bench (Jeff), design § QA case 4:** a press while amber gives `WiFi is reconnecting. Try again in a moment` at once.
 - [ ] **Bench, case 5:** Panic Stop while amber gives `Panic Stop NOT sent: WiFi is reconnecting`.
 - [ ] **Bench, case 14:** the Server stopped, or a wrong server IP: `Can't reach the Server at <ip>` with the IP it tried.
@@ -123,7 +123,7 @@ std::string panicFailureMessage(const char *action, int status);
 - [ ] **Bench, case 17:** cases 14–16 each show exactly one modal.
 - [ ] **Bench, case 18:** with a dead server IP and three scripts queued, turn the hotspot off. Once amber, the queued presses each say `WiFi is reconnecting…`, and none fires after the rejoin.
 - [ ] **Bench, `panic-stop.md` case 1 (regression):** Panic Stop and Clear Panic still show `Panic stop sent` and `Panic cleared`.
-- [ ] QA plans and `PLAN.md` Backlog updated.
+- [x] QA plans and `PLAN.md` Backlog updated.
 
 ## Out of scope
 
@@ -142,12 +142,12 @@ std::string panicFailureMessage(const char *action, int status);
 
 <!-- Added when work STARTS, not at authoring time. Check off + commit as work proceeds. -->
 
-- [ ] Quick fix on this branch, its own commit (Jeff, 2026-12-08): close `check-native-purity.sh`'s gaps (`sdkconfig.h`, `soc/`, `hal/`, `lwip/`, `mbedtls/`, `# include`, a grep error passing)
-- [ ] `lib_native/AstrOsRequestMessages/`: tests first, in slices (refused; success and statuses; can't reach and no reply; WiFi dropped; other error; `shouldSaveSync`; `panicFailureMessage`), each seen failing
-- [ ] `WifiController::Gateway()`, and `getDestination()` reading it; `SetGateway` removed
-- [ ] `main/httpclient/`: `classifyHttpError`, one modal after each perform, sync saves only on 2xx, the handlers post nothing
-- [ ] `main.cpp`: `refusedMessage` at press time and at dequeue; `sendNotConnectedMessage` removed
-- [ ] Checks: native tests, purity, `./idf.sh build`, clean `git status`, `check-format.sh`, the `sendToUiQueue` and `SetGateway` greps
-- [ ] Docs: `server-connection.md` (case 4, cases 5 and 14–18), `panic-stop.md`, `lib_native/README.md`, CLAUDE.md (`httpclient/` row, the gateway), `PLAN.md` Backlog
+- [x] Quick fix on this branch, its own commit (Jeff, 2026-12-08): close `check-native-purity.sh`'s gaps (`sdkconfig.h`, `soc/`, `hal/`, `lwip/`, `mbedtls/`, `# include`, a grep error passing)
+- [x] `lib_native/AstrOsRequestMessages/`: tests first, in slices (refused; success and statuses; can't reach and no reply; WiFi dropped; other error; `shouldSaveSync`; `panicFailureMessage`), each seen failing
+- [x] `WifiController::Gateway()`, and `getDestination()` reading it; `SetGateway` removed
+- [x] `main/httpclient/`: `classifyHttpError`, one modal after each perform, sync saves only on 2xx, the handlers post nothing
+- [x] `main.cpp`: `refusedMessage` at press time and at dequeue; `sendNotConnectedMessage` removed
+- [x] Checks: native tests, purity, `./idf.sh build`, clean `git status`, `check-format.sh`, the `sendToUiQueue` and `SetGateway` greps (2026-12-08: 77/77 native, 12 in `RequestMessages`; 49/49 script tests; build exit 0, tree clean; format clean; no `SetGateway`; no `sendToUiQueue` in a handler)
+- [x] Docs: `server-connection.md` (case 4, cases 5 and 14–18), `panic-stop.md`, `lib_native/README.md`, CLAUDE.md (`httpclient/` row, the gateway), `PLAN.md` Backlog
 - [ ] Fresh review of the whole branch
 - [ ] Bench (Jeff): cases 4, 5, 14–18, `panic-stop.md` case 1
