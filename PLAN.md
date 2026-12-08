@@ -4,11 +4,11 @@ Workflow rules: `CLAUDE.md` (Workflow section). Rationale and templates: `.docs/
 
 ## Status
 
-Active:  WiFi that recovers by itself (A): T-007–T-010 done; T-011 to go (§ WiFi that recovers by itself (A)). Release pipeline (C): T-001–T-003 done; T-004 held on purpose (Next)
-Now:     T-011 (failure messages), the last of A: PR #9 open (2026-12-08). Jeff accepted the bench as passing after `panic-stop.md` case 1, case 14 and a 401 on Panic Stop (one modal per press throughout); cases 4, 5, 15, 16, 18 and 19 not run. Next: the four checks green, Jeff merges, then T-011's Done step on `develop` (completed/, checkbox, Log).
-Next:    The standalone T-012 and T-013 (T-013 before the first `develop` → `main` merge), then maybe B (UI speed). The first `develop` → `main` merge, which publishes `v1.0.0-RC.1` and closes T-004, waits until A lands (Jeff, 2026-12-05).
+Active:  Release pipeline (C): T-001–T-003 done; T-004 held on purpose (Next). WiFi that recovers by itself (A) done 2026-12-08 (§ Completed projects)
+Now:     Nothing in progress. T-011 (PR #9) completed A on 2026-12-08
+Next:    The standalone T-012 and T-013, then maybe B (UI speed). The first `develop` → `main` merge, which publishes `v1.0.0-RC.1` and closes T-004, was to wait until A landed (Jeff, 2026-12-05); A has landed, and T-013 still comes before it
 Blocked: none (`develop` is pushed and protected like AstrOs.ESP's)
-Last:    2026-12-08: T-010 done (PR #8, merged as `46270f6`). A wrong password stops at red with a message, `config/wifiProven` remembers which passwords have worked, boot no longer re-saves the credentials, and every bench case passes. Before it, 2026-12-07: T-009 done (PR #7), T-008 (PR #6), T-007 (PR #5), and project A designed and split into T-007–T-011
+Last:    2026-12-08: T-011 done (PR #9, merged as `c1d2e9c`), completing A. A refused press says whether WiFi is reconnecting or off, a failed request names its cause, each request shows one modal, and a failed sync keeps the buttons. Jeff accepted the bench with cases 4, 5, 15, 16, 18 and 19 not run. Before it, the same day: T-010 done (PR #8)
 
 ## Release pipeline (C)
 
@@ -33,55 +33,6 @@ Spec: `.docs/specs/20261205-1114-workflow-and-release-pipeline-design.md` (appro
 - [x] **T-002**: Version builds from `VERSION` and git (`.docs/tasks/completed/T-002-versioning.md`, branch `feature/T-002-versioning`): done 2026-12-05
 - [x] **T-003**: Validate PRs and set the formatting baseline (`.docs/tasks/completed/T-003-pr-validation.md`, branch `ci/T-003-pr-validation`): done 2026-12-05. On GitHub (throwaway PR #2), PR validation ran green, then red on a bad commit
 - [ ] **T-004**: Publish RC and release builds to GitHub Releases (`.docs/tasks/T-004-release-publishing.md`, branch `ci/T-004-release-publishing`): merged locally 2026-12-05; benched 2026-12-05; open until the first RC on GitHub, which waits for the WiFi fixes (Jeff, 2026-12-05; Panic Stop landed 2026-12-06)
-
-## WiFi that recovers by itself (A)
-
-Spec: `.docs/specs/20261206-2129-wifi-reconnect-and-failure-messages-design.md` (approved by Jeff, 2026-12-07). The Screen sometimes can't reach the Server; the main cause, confirmed on the bench, is WiFi giving up for good (findings below). What the project delivers:
-- The Screen rejoins WiFi by itself, however long the outage.
-- Amber counts as not connected.
-- A wrong password stops with a message.
-- Failures name their cause.
-- A failed sync keeps the buttons.
-- Native unit tests come first, like AstrOs.ESP's (Jeff, 2026-12-07).
-
-**Constraints on every task:**
-- **Contracts unchanged:** the Server HTTP contract, the partition table, the existing NVS keys, the artifact names, the LVGL lock, queue message ownership and the Panic button's slot rule. The one NVS change is T-010's additive `config/wifiProven` (Jeff approved, 2026-12-06).
-- **`sdkconfig` unchanged.** Nothing new runs on ESP-IDF's event task beyond a queue send.
-- **Testing:** pure logic goes in `lib_native/` with native tests (T-007). Bench QA covers the wiring (`.docs/qa/server-connection.md`, from T-009).
-- **Bench setup:** a phone hotspot on 2.4 GHz, `./idf.sh -p <port> monitor --timestamps`. The Screen points at the laptop's Server through socat. Joining the hotspot replaces the saved WiFi, so re-enter it afterwards.
-
-**Review focus:** failure modes no happy path exercises, each pinned in the task named.
-1. **A network that has worked reaching `Off` by itself,** after many failures or repeated short drops (the old bug): T-008 `ShortDropsRejoinForever`, `ProvenNeverStops`.
-2. **A stale timer firing** after its wait was replaced by a scan, a Connect press or a join: T-008 `StaleTimerIsIgnored`, `ScanWhileWaitingPausesThenConnects`.
-3. **A disconnect the Screen asked for** (Scan or Connect mid-attempt, the 30 s abandon) counted as a refusal, or followed by the wrong step: T-008 `ConnectPressDuringAttempt`, `ScanDuringAttemptDisconnectsFirst`, `AttemptLimitAbandons`.
-4. **Boot re-saving the credentials,** which would reset `wifiProven` on every power-on: T-010 case 9 (a single `wifiProven stored`) and its code-read criterion.
-5. **A failed sync** (401, 500, timeout) **overwriting `scripts.json`:** T-011 `SyncSavesOnlyOn2xx` and case 16.
-
-- [x] **T-007**: Run native unit tests for pure firmware logic, like AstrOs.ESP (`.docs/tasks/completed/T-007-native-tests.md`). Done 2026-12-07: PR #5, merged as `313d281`. `Native unit tests` is a required check on `main`, `develop` and `release/*`
-- [x] **T-008**: Decide WiFi reconnects in pure code, pinned by native tests (`.docs/tasks/completed/T-008-reconnect-rules.md`). Done 2026-12-07: PR #6, merged as `c8e4ab5`. Contract amended by Jeff: guard timers on `Disconnect` and `Scan`
-- [x] **T-009**: Retry WiFi forever from a controller task that owns the WiFi state (`.docs/tasks/completed/T-009-wifi-controller-task.md`). Done 2026-12-07: PR #7, merged as `4c0d5fb`. Benched on the Screen, every case passing
-- [x] **T-010**: Stop on a wrong WiFi password, remembering which passwords have worked (`.docs/tasks/completed/T-010-wifi-proven-key.md`). Done 2026-12-08: PR #8, merged as `46270f6`. Benched on the Screen, every case passing, including the field upgrade
-- [ ] **T-011**: Name the cause when a press fails, and keep the buttons when a sync fails (`.docs/tasks/T-011-failure-messages.md`)
-
-**Findings** (code read 2026-12-05; bench 2026-12-06, `1.0.0-dev.82`, phone hotspot, timestamped serial monitor):
-- **The give-up:**
-  - `wifi_controller.cpp:49-60` retries `esp_wifi_connect()` at most 5 times, back to back from the disconnect event, then shows red and never tries again.
-  - `retryCount` resets only in `Connect()`, so the 5 retries cover the whole power-on, not each drop.
-- **A drop:**
-  - The hotspot went off at 01:51:14 UTC (`Reason:200`). Retries 2–5 failed about 2.4 s apart (`Reason:201`), and at 01:51:26, 12 s after the drop, came `Failed to connect to wifi network` and red.
-  - The hotspot was back by 01:51:52, and the Screen logged nothing more for over a minute.
-  - Any outage longer than about 12 s was permanent.
-- **Boot with the access point down:** the first attempt came 1.9 s after power-on and the give-up at 16.4 s. After that, nothing.
-- **Not shown on the bench:** successful reconnects spending the budget. That needs outages under 12 s, so the signal blocked rather than the hotspot toggled; T-008's tests cover it.
-- **Why WiFi trouble read as Server trouble:**
-  - `isWifiConnected` stayed true while reconnecting (amber), so presses were sent and failed, and the panic-state polls failed quietly through the retries.
-  - Every failure showed "Failed to send script command".
-- **Ruled out: Server latency.** nginx serves `/api/` on port 80, and `runScript` queues and answers 200 at once (AstrOs.Server `api_server.ts:1467`).
-- **Ranked lower and left out of A:** the `httpClient` string race, power save and router-mode roaming (Backlog). The freed `host` pointer was fixed by T-005.
-- **Bench repro, as it was before A:**
-  1. Hotspot off, reboot, wait for red, hotspot on: it stays red.
-  2. Connected: hotspot off until red (about 12 s), then on: it stays red.
-  - The laptop's `nmcli` scans list a network for about 30 s after it vanishes, so they time only its return.
 
 ## Planned projects (not yet decomposed; rolling wave)
 
@@ -152,6 +103,55 @@ Decided by Jeff, 2026-12-07; task files still to write.
 
 ## Completed projects
 
+### WiFi that recovers by itself (A): done 2026-12-08
+
+Spec: `.docs/specs/20261206-2129-wifi-reconnect-and-failure-messages-design.md` (approved by Jeff, 2026-12-07). The Screen sometimes can't reach the Server; the main cause, confirmed on the bench, is WiFi giving up for good (findings below). What the project delivers:
+- The Screen rejoins WiFi by itself, however long the outage.
+- Amber counts as not connected.
+- A wrong password stops with a message.
+- Failures name their cause.
+- A failed sync keeps the buttons.
+- Native unit tests come first, like AstrOs.ESP's (Jeff, 2026-12-07).
+
+**Constraints on every task:**
+- **Contracts unchanged:** the Server HTTP contract, the partition table, the existing NVS keys, the artifact names, the LVGL lock, queue message ownership and the Panic button's slot rule. The one NVS change is T-010's additive `config/wifiProven` (Jeff approved, 2026-12-06).
+- **`sdkconfig` unchanged.** Nothing new runs on ESP-IDF's event task beyond a queue send.
+- **Testing:** pure logic goes in `lib_native/` with native tests (T-007). Bench QA covers the wiring (`.docs/qa/server-connection.md`, from T-009).
+- **Bench setup:** a phone hotspot on 2.4 GHz, `./idf.sh -p <port> monitor --timestamps`. The Screen points at the laptop's Server through socat. Joining the hotspot replaces the saved WiFi, so re-enter it afterwards.
+
+**Review focus:** failure modes no happy path exercises, each pinned in the task named.
+1. **A network that has worked reaching `Off` by itself,** after many failures or repeated short drops (the old bug): T-008 `ShortDropsRejoinForever`, `ProvenNeverStops`.
+2. **A stale timer firing** after its wait was replaced by a scan, a Connect press or a join: T-008 `StaleTimerIsIgnored`, `ScanWhileWaitingPausesThenConnects`.
+3. **A disconnect the Screen asked for** (Scan or Connect mid-attempt, the 30 s abandon) counted as a refusal, or followed by the wrong step: T-008 `ConnectPressDuringAttempt`, `ScanDuringAttemptDisconnectsFirst`, `AttemptLimitAbandons`.
+4. **Boot re-saving the credentials,** which would reset `wifiProven` on every power-on: T-010 case 9 (a single `wifiProven stored`) and its code-read criterion.
+5. **A failed sync** (401, 500, timeout) **overwriting `scripts.json`:** T-011 `SyncSavesOnlyOn2xx` and case 16.
+
+- [x] **T-007**: Run native unit tests for pure firmware logic, like AstrOs.ESP (`.docs/tasks/completed/T-007-native-tests.md`). Done 2026-12-07: PR #5, merged as `313d281`. `Native unit tests` is a required check on `main`, `develop` and `release/*`
+- [x] **T-008**: Decide WiFi reconnects in pure code, pinned by native tests (`.docs/tasks/completed/T-008-reconnect-rules.md`). Done 2026-12-07: PR #6, merged as `c8e4ab5`. Contract amended by Jeff: guard timers on `Disconnect` and `Scan`
+- [x] **T-009**: Retry WiFi forever from a controller task that owns the WiFi state (`.docs/tasks/completed/T-009-wifi-controller-task.md`). Done 2026-12-07: PR #7, merged as `4c0d5fb`. Benched on the Screen, every case passing
+- [x] **T-010**: Stop on a wrong WiFi password, remembering which passwords have worked (`.docs/tasks/completed/T-010-wifi-proven-key.md`). Done 2026-12-08: PR #8, merged as `46270f6`. Benched on the Screen, every case passing, including the field upgrade
+- [x] **T-011**: Name the cause when a press fails, and keep the buttons when a sync fails (`.docs/tasks/completed/T-011-failure-messages.md`). Done 2026-12-08: PR #9, merged as `c1d2e9c`. Bench accepted by Jeff with cases 4, 5, 15, 16, 18 and 19 not run
+
+**Findings** (code read 2026-12-05; bench 2026-12-06, `1.0.0-dev.82`, phone hotspot, timestamped serial monitor):
+- **The give-up:**
+  - `wifi_controller.cpp:49-60` retries `esp_wifi_connect()` at most 5 times, back to back from the disconnect event, then shows red and never tries again.
+  - `retryCount` resets only in `Connect()`, so the 5 retries cover the whole power-on, not each drop.
+- **A drop:**
+  - The hotspot went off at 01:51:14 UTC (`Reason:200`). Retries 2–5 failed about 2.4 s apart (`Reason:201`), and at 01:51:26, 12 s after the drop, came `Failed to connect to wifi network` and red.
+  - The hotspot was back by 01:51:52, and the Screen logged nothing more for over a minute.
+  - Any outage longer than about 12 s was permanent.
+- **Boot with the access point down:** the first attempt came 1.9 s after power-on and the give-up at 16.4 s. After that, nothing.
+- **Not shown on the bench:** successful reconnects spending the budget. That needs outages under 12 s, so the signal blocked rather than the hotspot toggled; T-008's tests cover it.
+- **Why WiFi trouble read as Server trouble:**
+  - `isWifiConnected` stayed true while reconnecting (amber), so presses were sent and failed, and the panic-state polls failed quietly through the retries.
+  - Every failure showed "Failed to send script command".
+- **Ruled out: Server latency.** nginx serves `/api/` on port 80, and `runScript` queues and answers 200 at once (AstrOs.Server `api_server.ts:1467`).
+- **Ranked lower and left out of A:** the `httpClient` string race, power save and router-mode roaming (Backlog). The freed `host` pointer was fixed by T-005.
+- **Bench repro, as it was before A:**
+  1. Hotspot off, reboot, wait for red, hotspot on: it stays red.
+  2. Connected: hotspot off until red (about 12 s), then on: it stays red.
+  - The laptop's `nmcli` scans list a network for about 30 s after it vanishes, so they time only its return.
+
 ### Panic Stop and Clear Panic (catch-up with AstrOs.Server): done 2026-12-06
 
 Spec: `.docs/specs/20261205-1908-panic-stop-and-clear-design.md` (approved 2026-12-05). The Screen catches up with AstrOs.Server's panic routes (since `b59cac87`, 2026-04-08): Jeff's ruling, the Server is correct. Order: AstrOs.Server T-031 → T-005 → T-006. Each Screen bench needs a Server running T-031. On Jeff's bench that's the laptop's (`192.168.40.92`), and the Screen stays pointed at it until the Pi's Server (`.76`) gets a version with T-031. The Screen only uses port 80, so the laptop needs its port-80 bridge to the Server's 3000 (socat) running.
@@ -163,6 +163,26 @@ Spec: `.docs/specs/20261205-1908-panic-stop-and-clear-design.md` (approved 2026-
   - From T-005's review: two front-sends run in reverse order, so a leftover Clear could run after a later Panic and end cleared. Jeff, 2026-12-06: the last tap wins (`PanicSlot` and a single wake-up; CLAUDE.md's Panic button rule)
 
 ## Log
+
+- 2026-12-08: T-011 done (PR #9, merged as `c1d2e9c`), completing A; a failed press names its cause, and a failed sync keeps the buttons
+  - `lib_native/AstrOsRequestMessages`: `refusedMessage`, `resultMessage`, `shouldSaveSync` and `panicFailureMessage`. 12 tests in suite `RequestMessages` (77 in all)
+  - One modal per request, posted after `esp_http_client_perform()` returns and reading `LinkState()` then, so a failure that came with a drop names WiFi. The HTTP event handlers only log and copy, which ended the double modals
+  - A press, and the same request again at dequeue, is refused while WiFi isn't green (`refuseUnlessConnected`), so nothing queued fires after a rejoin
+  - A sync saves only a complete 2xx body: a 401's "Unauthorized" no longer turns every button into "None", and a body cut short of its `Content-Length` counts as no reply (from the final review)
+  - `WifiController::Gateway()`, an atomic stored before the link state, replaced `SetGateway` (Jeff: folded in from T-009's review)
+  - Quick fix in its own commit (Jeff): the purity check catches `sdkconfig`, `soc/`, `hal/`, `lwip/`, `mbedtls/` and `# include`, and fails on a grep error. 6 script tests (49 in all)
+  - Fresh review ("with fixes", one Important: the cut-off sync), fixed before the bench
+  - Bench (Jeff, `1.0.0-dev.142`), accepted as passing:
+    - `panic-stop.md` case 1;
+    - case 14: a wrong server IP failed after 5.02 s naming the IP, a stopped Server at once;
+    - a 401 on Panic Stop;
+    - 16 presses, 16 modals.
+    - Cases 4, 5, 15, 16, 18 and 19 not run.
+  - QA: `server-connection.md` cases 4, 5 and 14–19; `panic-stop.md`'s failure texts, and cases 9 and 17 brought up to T-009
+  - Backlog:
+    - an SD save failure's modal overwritten by `Sync Complete` (pre-existing);
+    - `LoadScript`'s unchecked `valuestring` (pre-existing).
+  - Rulings and deferred minors in the task file
 
 - 2026-12-08: T-010 done (PR #8, merged as `46270f6`); a wrong password stops at red, and the Screen remembers which passwords have worked
   - NVS `config/wifiProven` (`u8`): saving the credentials writes `0`, after the SSID and password; the first got IP writes `1` (the controller's `onProven`); a missing or unreadable key counts as proven, so a Screen upgraded in the field keeps retrying; `clearServiceConfig` erases it

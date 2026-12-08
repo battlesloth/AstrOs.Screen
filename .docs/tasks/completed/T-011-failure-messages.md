@@ -1,6 +1,6 @@
 # T-011: Name the cause when a press fails, and keep the buttons when a sync fails
 
-<!-- File: .docs/tasks/T-011-failure-messages.md. Branch: feature/T-011-failure-messages. PR title: "T-011: Name the cause when a press fails, and keep the buttons when a sync fails".
+<!-- File: .docs/tasks/completed/T-011-failure-messages.md. Branch: feature/T-011-failure-messages. PR title: "T-011: Name the cause when a press fails, and keep the buttons when a sync fails".
      Everything above "Implementation checklist" is written and committed BEFORE implementation code.
      Sizing rules and rationale: .docs/agentic-workflow.md §1. -->
 
@@ -152,8 +152,8 @@ std::string panicFailureMessage(const char *action, int status);
 - [x] Docs: `server-connection.md` (case 4, cases 5 and 14–18), `panic-stop.md`, `lib_native/README.md`, CLAUDE.md (`httpclient/` row, the gateway), `PLAN.md` Backlog
 - [x] Fresh review of the whole branch (Opus) and its fix
 - [x] Bench (Jeff, 2026-12-08): accepted as passing after `panic-stop.md` case 1, case 14 and a 401 on Panic Stop; cases 4, 5, 15, 16, 18 and 19 not run (see **Bench**)
-- [ ] On GitHub: the PR's four checks green; merged
-- [ ] Done (on `develop` after the merge): task file to `completed/`, `PLAN.md` checkbox, Status and Log
+- [x] On GitHub: the PR's four checks green; merged (PR #9, merged as `c1d2e9c`, 2026-12-08)
+- [x] Done (on `develop` after the merge): task file to `completed/`, `PLAN.md` checkbox, Status and Log
 
 **Rulings** (builder decisions the task leaves open):
 - **The purity fix anchors the directive to its line:** a commented-out `// #include <esp_…>` no longer trips it; the preprocessor reads directives only at line start. Cost if wrong: a `/* */` block hiding an include at line start still trips it (conservative).
