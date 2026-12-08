@@ -1,11 +1,8 @@
 #include "astros_http_client.hpp"
 #include <esp_log.h>
 #include <sys/param.h>
-#include <esp_tls.h>
 #include "../messaging/astros_messaging.hpp"
-#include <astros_util.h>
 #include "cJSON.h"
-#include <request_messages.hpp>
 #include <esp_netif.h>
 #include "../wifi_controller/wifi_controller.hpp"
 
@@ -17,9 +14,10 @@
 static const char *TAG = "AstrOsHttpClient";
 
 esp_err_t httpSyncHandler(esp_http_client_event_t *evt);
-esp_err_t httpScriptHandler(esp_http_client_event_t *evt);
-esp_err_t httpPanicHandler(esp_http_client_event_t *evt);
+esp_err_t httpLogHandler(esp_http_client_event_t *evt);
 void sendToUiQueue(AstrOsUiMessageType type, char *message);
+static RequestOutcome classifyHttpError(esp_err_t err);
+static void postResult(RequestKind kind, RequestOutcome outcome, int status, const std::string &destination);
 
 QueueHandle_t AstrOsHttpClient::queue;
 
@@ -76,31 +74,31 @@ void AstrOsHttpClient::SendSyncRequest()
     };
 
     esp_http_client_handle_t client = esp_http_client_init(&config);
+    if (client == NULL)
+    {
+        ESP_LOGE(TAG, "Failed to create the sync request");
+        postResult(RequestKind::Sync, RequestOutcome::OtherError, 0, destination);
+        return;
+    }
 
     esp_http_client_set_method(client, HTTP_METHOD_GET);
     esp_http_client_set_header(client, "x-token", this->apiKey.c_str());
 
-    // esp_http_client_set_header(client, "Accept", "*/*");
-    // esp_http_client_set_header(client, "Connection", "close");
-
-    ESP_LOGI(TAG, "About to perform HTTP request");
     esp_err_t err = esp_http_client_perform(client);
-    ESP_LOGI(TAG, "HTTP request completed with error code: 0x%x (%s)", err, esp_err_to_name(err));
+    int status = esp_http_client_get_status_code(client);
+    esp_http_client_cleanup(client);
 
-    logError(TAG, __FUNCTION__, __LINE__, err);
+    RequestOutcome outcome = classifyHttpError(err);
+    ESP_LOGI(TAG, "Sync request ended: %s, status %d", esp_err_to_name(err), status);
 
-    if (strnlen(response_buffer, MAX_HTTP_OUTPUT_BUFFER) > 0)
+    // A failed sync (a 401's "Unauthorized", a 500) leaves scripts.json and the buttons as they were.
+    if (shouldSaveSync(outcome, status) && strnlen(response_buffer, MAX_HTTP_OUTPUT_BUFFER) > 0)
     {
         ESP_LOGI(TAG, "Received data: %s", response_buffer);
         sendToUiQueue(AstrOsUiMessageType::SCRIPTS_RECEIVED, response_buffer);
     }
 
-    esp_http_client_cleanup(client);
-
-    if (logError(TAG, __func__, __LINE__, err))
-    {
-        sendToUiQueue(AstrOsUiMessageType::MODAL_MESSAGE, "Failed to send sync request");
-    }
+    postResult(RequestKind::Sync, outcome, status, destination);
 }
 
 void AstrOsHttpClient::SendScriptCommand(std::string scriptId)
@@ -113,37 +111,40 @@ void AstrOsHttpClient::SendScriptCommand(std::string scriptId)
         .path = "/api/remotecontrol",
         .query = query.c_str(),
         .disable_auto_redirect = true,
-        .event_handler = httpScriptHandler,
+        .event_handler = httpLogHandler,
         .transport_type = HTTP_TRANSPORT_OVER_TCP,
     };
 
     esp_http_client_handle_t client = esp_http_client_init(&config);
+    if (client == NULL)
+    {
+        ESP_LOGE(TAG, "Failed to create the script request");
+        postResult(RequestKind::Script, RequestOutcome::OtherError, 0, destination);
+        return;
+    }
 
     esp_http_client_set_method(client, HTTP_METHOD_GET);
     esp_http_client_set_header(client, "x-token", this->apiKey.c_str());
 
     esp_err_t err = esp_http_client_perform(client);
+    int status = esp_http_client_get_status_code(client);
     esp_http_client_cleanup(client);
 
-    if (logError(TAG, __func__, __LINE__, err))
-    {
-        sendToUiQueue(AstrOsUiMessageType::MODAL_MESSAGE, "Failed to send script command");
-    }
+    postResult(RequestKind::Script, classifyHttpError(err), status, destination);
 }
 
 void AstrOsHttpClient::SendPanicStop()
 {
-    this->sendPanicPost("/api/panicStop", "Panic stop", "Panic stop sent", "Failed to send panic stop command");
+    this->sendPanicPost("/api/panicStop", RequestKind::PanicStop);
 }
 
 void AstrOsHttpClient::SendPanicClear()
 {
-    this->sendPanicPost("/api/panicClear", "Clear panic", "Panic cleared", "Failed to send clear panic command");
+    this->sendPanicPost("/api/panicClear", RequestKind::ClearPanic);
 }
 
-// A bodiless POST to a panic route. action names it in panicFailureMessage.
-void AstrOsHttpClient::sendPanicPost(const char *path, const char *action, const char *sentMessage,
-                                     const char *failedMessage)
+// A bodiless POST to a panic route.
+void AstrOsHttpClient::sendPanicPost(const char *path, RequestKind kind)
 {
     std::string destination = this->getDestination();
 
@@ -151,7 +152,7 @@ void AstrOsHttpClient::sendPanicPost(const char *path, const char *action, const
         .host = destination.c_str(),
         .path = path,
         .disable_auto_redirect = true,
-        .event_handler = httpPanicHandler,
+        .event_handler = httpLogHandler,
         .transport_type = HTTP_TRANSPORT_OVER_TCP,
     };
 
@@ -159,7 +160,7 @@ void AstrOsHttpClient::sendPanicPost(const char *path, const char *action, const
     if (client == NULL)
     {
         ESP_LOGE(TAG, "Failed to create the %s request", path);
-        sendToUiQueue(AstrOsUiMessageType::MODAL_MESSAGE, (char *)failedMessage);
+        postResult(kind, RequestOutcome::OtherError, 0, destination);
         return;
     }
 
@@ -170,20 +171,7 @@ void AstrOsHttpClient::sendPanicPost(const char *path, const char *action, const
     int status = esp_http_client_get_status_code(client);
     esp_http_client_cleanup(client);
 
-    // Decided here, once per press: HTTP_EVENT_DISCONNECTED can fire twice for one failed request.
-    if (logError(TAG, __func__, __LINE__, err))
-    {
-        sendToUiQueue(AstrOsUiMessageType::MODAL_MESSAGE, (char *)failedMessage);
-    }
-    else if (status >= 200 && status < 300)
-    {
-        sendToUiQueue(AstrOsUiMessageType::MODAL_MESSAGE, (char *)sentMessage);
-    }
-    else
-    {
-        std::string message = panicFailureMessage(action, status);
-        sendToUiQueue(AstrOsUiMessageType::MODAL_MESSAGE, message.data());
-    }
+    postResult(kind, classifyHttpError(err), status, destination);
 }
 
 void AstrOsHttpClient::CheckPanicState()
@@ -256,6 +244,37 @@ std::string AstrOsHttpClient::getDestination()
     return esp_ip4addr_ntoa(&gateway, text, sizeof(text));
 }
 
+// Sorts esp_http_client_perform()'s error for resultMessage (ESP-IDF 5.2.2: a blocking client's header timeout is
+// EAGAIN, the Server closing before a reply is CONNECTION_CLOSED).
+static RequestOutcome classifyHttpError(esp_err_t err)
+{
+    switch (err)
+    {
+    case ESP_OK:
+        return RequestOutcome::Sent;
+    case ESP_ERR_HTTP_CONNECT:
+        ESP_LOGW(TAG, "HTTP request failed: %s", esp_err_to_name(err));
+        return RequestOutcome::CouldNotConnect;
+    case ESP_ERR_HTTP_EAGAIN:
+    case ESP_ERR_HTTP_FETCH_HEADER:
+    case ESP_ERR_HTTP_CONNECTION_CLOSED:
+    case ESP_ERR_HTTP_WRITE_DATA:
+        ESP_LOGW(TAG, "HTTP request failed: %s", esp_err_to_name(err));
+        return RequestOutcome::NoReply;
+    default:
+        ESP_LOGE(TAG, "HTTP request failed: %s", esp_err_to_name(err));
+        return RequestOutcome::OtherError;
+    }
+}
+
+// The request's one modal, decided after it ended. The WiFi state is read now, so a failure that came with a drop
+// names WiFi rather than the Server.
+static void postResult(RequestKind kind, RequestOutcome outcome, int status, const std::string &destination)
+{
+    std::string message = resultMessage(kind, outcome, status, wifiController.LinkState(), destination);
+    sendToUiQueue(AstrOsUiMessageType::MODAL_MESSAGE, message.data());
+}
+
 bool parsePanicState(const char *body, int len, bool *inPanicStop)
 {
     cJSON *root = cJSON_ParseWithLength(body, len);
@@ -298,169 +317,49 @@ void sendToUiQueue(AstrOsUiMessageType type, char *message)
     }
 }
 
+// Copies the sync's body into user_data (SendSyncRequest's zeroed buffer of MAX_HTTP_OUTPUT_BUFFER + 1 bytes). Posts
+// nothing: SendSyncRequest decides after the request.
 esp_err_t httpSyncHandler(esp_http_client_event_t *evt)
 {
-    static char *output_buffer; // Buffer to store response of http request from event handler
-    static int output_len;      // Stores number of bytes read
+    static int output_len; // bytes copied so far
     switch (evt->event_id)
     {
-    case HTTP_EVENT_ERROR:
-        ESP_LOGD(TAG, "HTTP_EVENT_ERROR");
-        break;
     case HTTP_EVENT_ON_DATA:
     {
         ESP_LOGD(TAG, "HTTP_EVENT_ON_DATA, len=%d", evt->data_len);
-        // Clean the buffer in case of a new request
-        if (output_len == 0 && evt->user_data)
+        if (output_len == 0)
         {
-            // we are just starting to copy the output data into the use
             memset(evt->user_data, 0, MAX_HTTP_OUTPUT_BUFFER);
         }
-        /*
-         *  Check for chunked encoding is added as the URL for chunked encoding used in this example returns binary
-         * data. However, event handler can also be used in case chunked encoding is used.
-         */
+        // A chunked body isn't copied, as before T-011.
         if (!esp_http_client_is_chunked_response(evt->client))
         {
-            // If user_data buffer is configured, copy the response into the buffer
-            int copy_len = 0;
-            if (evt->user_data)
+            int copy_len = MIN(evt->data_len, (MAX_HTTP_OUTPUT_BUFFER - output_len));
+            if (copy_len)
             {
-                // The last byte in evt->user_data is kept for the NULL character in case of out-of-bound access.
-                copy_len = MIN(evt->data_len, (MAX_HTTP_OUTPUT_BUFFER - output_len));
-                if (copy_len)
-                {
-                    memcpy(evt->user_data + output_len, evt->data, copy_len);
-                }
-            }
-            else
-            {
-                int content_len = esp_http_client_get_content_length(evt->client);
-                if (output_buffer == NULL)
-                {
-                    // We initialize output_buffer with 0 because it is used by strlen() and similar functions therefore
-                    // should be null terminated.
-                    output_buffer = (char *)calloc(content_len + 1, sizeof(char));
-                    output_len = 0;
-                    if (output_buffer == NULL)
-                    {
-                        ESP_LOGE(TAG, "Failed to allocate memory for output buffer");
-                        return ESP_FAIL;
-                    }
-                }
-                copy_len = MIN(evt->data_len, (content_len - output_len));
-                if (copy_len)
-                {
-                    memcpy(output_buffer + output_len, evt->data, copy_len);
-                }
+                memcpy((char *)evt->user_data + output_len, evt->data, copy_len);
             }
             output_len += copy_len;
         }
-
         break;
     }
     case HTTP_EVENT_ON_FINISH:
-    {
         ESP_LOGD(TAG, "HTTP_EVENT_ON_FINISH");
-        if (output_buffer != NULL)
-        {
-            ESP_LOGI(TAG, "Received %d bytes of data", output_len);
-            output_buffer[output_len] = '\0';
-            ESP_LOGI(TAG, "Received data: %s", output_buffer);
-            sendToUiQueue(AstrOsUiMessageType::SCRIPTS_RECEIVED, output_buffer);
-            free(output_buffer);
-            output_buffer = NULL;
-        }
         output_len = 0;
         break;
-    }
     case HTTP_EVENT_DISCONNECTED:
-    {
-        char url[256] = {0};
-        int length = esp_http_client_get_content_length(evt->client);
-        int status = esp_http_client_get_status_code(evt->client);
-        esp_http_client_get_url(evt->client, url, 256);
-        ESP_LOGI(TAG, "HTTP_EVENT_DISCONNECTED => URL: %s, STATUS: %d, LENGTH: %d", url, status, length);
-
-        int mbedtls_err = 0;
-        esp_err_t err = esp_tls_get_and_clear_last_error((esp_tls_error_handle_t)evt->data, &mbedtls_err, NULL);
-        if (err != 0)
-        {
-            ESP_LOGI(TAG, "Last esp error code: 0x%x", err);
-            ESP_LOGI(TAG, "Last mbedtls failure: 0x%x", mbedtls_err);
-            sendToUiQueue(AstrOsUiMessageType::MODAL_MESSAGE, "Failed to sync scripts");
-        }
-        else if (esp_http_client_get_status_code(evt->client) >= 400)
-        {
-            std::string error_message = "Sync Error: " + std::to_string(status);
-            sendToUiQueue(AstrOsUiMessageType::MODAL_MESSAGE, error_message.data());
-        }
-        else
-        {
-            sendToUiQueue(AstrOsUiMessageType::MODAL_MESSAGE, "Sync Complete");
-        }
-
-        if (output_buffer != NULL)
-        {
-            free(output_buffer);
-            output_buffer = NULL;
-        }
-
+        httpLogHandler(evt);
         output_len = 0;
         break;
-    }
     default:
         break;
     }
     return ESP_OK;
 }
 
-esp_err_t httpScriptHandler(esp_http_client_event_t *evt)
-{
-    switch (evt->event_id)
-    {
-    case HTTP_EVENT_ERROR:
-        ESP_LOGD(TAG, "HTTP_EVENT_ERROR");
-        break;
-    case HTTP_EVENT_ON_FINISH:
-    {
-        ESP_LOGD(TAG, "HTTP_EVENT_ON_FINISH");
-        // Send a message to the queue
-        break;
-    }
-    case HTTP_EVENT_DISCONNECTED:
-    {
-        char url[256] = {0};
-        int status = esp_http_client_get_status_code(evt->client);
-        esp_http_client_get_url(evt->client, url, 256);
-        ESP_LOGI(TAG, "HTTP_EVENT_DISCONNECTED => URL: %s, STATUS: %d", url, status);
-        int mbedtls_err = 0;
-        esp_err_t err = esp_tls_get_and_clear_last_error((esp_tls_error_handle_t)evt->data, &mbedtls_err, NULL);
-        if (err != 0)
-        {
-            ESP_LOGI(TAG, "Last esp error code: 0x%x", err);
-            ESP_LOGI(TAG, "Last mbedtls failure: 0x%x", mbedtls_err);
-            sendToUiQueue(AstrOsUiMessageType::MODAL_MESSAGE, "Failed to send script command");
-        }
-        else if (esp_http_client_get_status_code(evt->client) >= 400)
-        {
-            std::string error_message = "Script Error: " + std::to_string(status);
-            sendToUiQueue(AstrOsUiMessageType::MODAL_MESSAGE, error_message.data());
-        }
-        else
-        {
-            sendToUiQueue(AstrOsUiMessageType::MODAL_MESSAGE, "Script sent");
-        }
-        break;
-    }
-    default:
-        break;
-    }
-    return ESP_OK;
-}
-
-// Logs only; sendPanicPost posts the modal.
-esp_err_t httpPanicHandler(esp_http_client_event_t *evt)
+// Logs only. The script and panic requests post their modal after esp_http_client_perform() returns:
+// HTTP_EVENT_DISCONNECTED can fire twice for one failed request.
+esp_err_t httpLogHandler(esp_http_client_event_t *evt)
 {
     if (evt->event_id == HTTP_EVENT_DISCONNECTED)
     {

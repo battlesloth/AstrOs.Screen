@@ -4,6 +4,7 @@
 #include <esp_err.h>
 #include <esp_http_client.h>
 #include <string>
+#include <request_messages.hpp>
 
 class AstrOsHttpClient
 {
@@ -12,7 +13,7 @@ private:
     std::string host;
     bool useHost;
     std::string getDestination();
-    void sendPanicPost(const char *path, const char *action, const char *sentMessage, const char *failedMessage);
+    void sendPanicPost(const char *path, RequestKind kind);
 
 public:
     AstrOsHttpClient();
