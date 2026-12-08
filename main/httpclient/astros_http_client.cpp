@@ -6,6 +6,8 @@
 #include <astros_util.h>
 #include "cJSON.h"
 #include <request_messages.hpp>
+#include <esp_netif.h>
+#include "../wifi_controller/wifi_controller.hpp"
 
 #define MAX_HTTP_RECV_BUFFER 512
 #define MAX_HTTP_OUTPUT_BUFFER 2048
@@ -40,12 +42,6 @@ void AstrOsHttpClient::SetApiKey(const char *apiKey)
 
     this->apiKey = std::string(apiKey);
     ESP_LOGI(TAG, "API Key set to: '%s'", this->apiKey.c_str());
-}
-
-void AstrOsHttpClient::SetGateway(const char *host)
-{
-    this->gateway = std::string(host);
-    ESP_LOGI(TAG, "Gateway set to: %s", this->gateway.c_str());
 }
 
 void AstrOsHttpClient::SetHost(const char *host)
@@ -248,9 +244,16 @@ void AstrOsHttpClient::CheckPanicState()
     }
 }
 
+// Router mode: the configured server IP. Else the gateway of the network joined: the Server is the access point.
 std::string AstrOsHttpClient::getDestination()
 {
-    return this->useHost ? this->host : this->gateway;
+    if (this->useHost)
+    {
+        return this->host;
+    }
+    char text[IP4ADDR_STRLEN_MAX];
+    esp_ip4_addr_t gateway = {.addr = wifiController.Gateway()};
+    return esp_ip4addr_ntoa(&gateway, text, sizeof(text));
 }
 
 bool parsePanicState(const char *body, int len, bool *inPanicStop)

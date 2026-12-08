@@ -448,9 +448,8 @@ void uiUpdateTask(void *arg)
                 }
                 break;
             }
-            case AstrOsUiMessageType::WIFI_CONNECTED:
+            case AstrOsUiMessageType::WIFI_CONNECTED: // the payload is the gateway; httpClient reads Gateway()
             {
-                httpClient.SetGateway(msg.message);
                 if (pdTRUE == xSemaphoreTake(xGuiSemaphore, portMAX_DELAY))
                 {
                     lv_obj_set_style_bg_color(ui_settingsscreen_btnwificonnect, lv_color_make(143, 206, 0), 0);

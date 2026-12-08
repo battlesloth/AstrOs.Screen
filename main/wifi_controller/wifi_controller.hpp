@@ -24,6 +24,9 @@ public:
     void Scan();                      // posts to the controller's queue and returns at once
     void Connect(const std::string &ssid, const std::string &password, bool proven); // likewise
     WifiLinkState LinkState() const; // safe from any task; stored before the state's uiQueue message is posted
+    // The last got IP's gateway (esp_ip4_addr_t.addr), safe from any task. Stored before LinkState(), so a reader that
+    // sees Connected sees that join's gateway.
+    uint32_t Gateway() const;
 
 private:
     enum class ItemType : uint8_t
@@ -71,13 +74,13 @@ private:
     QueueHandle_t queue = nullptr;
     TimerHandle_t timer = nullptr;
     std::atomic<WifiLinkState> linkState{WifiLinkState::Off};
+    std::atomic<uint32_t> gateway{0}; // the last got IP's; written by the controller task alone
 
     // The controller task's alone.
     WifiReconnect rules;
     char ssid[33] = "";
     char password[65] = "";
     bool configPending = false; // a Connect command's credentials, not yet given to esp_wifi_set_config
-    uint32_t gateway = 0;       // the last got IP's
     uint32_t postedGateway = 0; // the last WIFI_CONNECTED's
     bool scanInFlight = false;  // esp_wifi_scan_start succeeded; neither its scan done nor its guard yet
     uint32_t scanToken = 0;     // that scan's guard
