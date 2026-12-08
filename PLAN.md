@@ -5,7 +5,7 @@ Workflow rules: `CLAUDE.md` (Workflow section). Rationale and templates: `.docs/
 ## Status
 
 Active:  WiFi that recovers by itself (A): T-007–T-010 done; T-011 to go (§ WiFi that recovers by itself (A)). Release pipeline (C): T-001–T-003 done; T-004 held on purpose (Next)
-Now:     T-011 (failure messages), the last of A: code, docs and the fresh review done on `feature/T-011-failure-messages` (2026-12-08), with Gateway() and the purity quick fix folded in (Jeff). Next: Jeff benches cases 4, 5, 14–19 and `panic-stop.md` case 1, then pushes and opens the PR.
+Now:     T-011 (failure messages), the last of A: PR #9 open (2026-12-08). Jeff accepted the bench as passing after `panic-stop.md` case 1, case 14 and a 401 on Panic Stop (one modal per press throughout); cases 4, 5, 15, 16, 18 and 19 not run. Next: the four checks green, Jeff merges, then T-011's Done step on `develop` (completed/, checkbox, Log).
 Next:    The standalone T-012 and T-013 (T-013 before the first `develop` → `main` merge), then maybe B (UI speed). The first `develop` → `main` merge, which publishes `v1.0.0-RC.1` and closes T-004, waits until A lands (Jeff, 2026-12-05).
 Blocked: none (`develop` is pushed and protected like AstrOs.ESP's)
 Last:    2026-12-08: T-010 done (PR #8, merged as `46270f6`). A wrong password stops at red with a message, `config/wifiProven` remembers which passwords have worked, boot no longer re-saves the credentials, and every bench case passes. Before it, 2026-12-07: T-009 done (PR #7), T-008 (PR #6), T-007 (PR #5), and project A designed and split into T-007–T-011

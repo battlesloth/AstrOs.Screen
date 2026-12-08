@@ -117,13 +117,13 @@ std::string panicFailureMessage(const char *action, int status);
 - [x] `getDestination()` reads `wifiController.Gateway()` in gateway mode, and nothing calls `SetGateway` (code read: `grep -rn SetGateway main/` finds nothing).
 - [ ] **Bench (Jeff), design § QA case 4:** a press while amber gives `WiFi is reconnecting. Try again in a moment` at once.
 - [ ] **Bench, case 5:** Panic Stop while amber gives `Panic Stop NOT sent: WiFi is reconnecting`.
-- [ ] **Bench, case 14:** the Server stopped, or a wrong server IP: `Can't reach the Server at <ip>` with the IP it tried.
+- [x] **Bench, case 14:** the Server stopped, or a wrong server IP: `Can't reach the Server at <ip>` with the IP it tried.
 - [ ] **Bench, case 15:** the Screen pointed at a port that accepts and never replies (`nc -l 80` on the laptop): `The Server at <ip> didn't answer`.
 - [ ] **Bench, case 16:** a wrong API key gives the 401 text on a script press and `Sync failed: the Server refused…` on Sync. The buttons keep their names, and still do after a reboot.
 - [ ] **Bench, case 17:** cases 14–16 each show exactly one modal.
 - [ ] **Bench, case 18:** with a dead server IP and three scripts queued, turn the hotspot off. Once amber, the queued presses each say `WiFi is reconnecting…`, and none fires after the rejoin.
 - [ ] **Bench, case 19 (from the final review):** a sync whose body stops short of its `Content-Length` gives `Sync failed: the Server at <ip> didn't answer`, and the buttons keep their names after a reboot.
-- [ ] **Bench, `panic-stop.md` case 1 (regression):** Panic Stop and Clear Panic still show `Panic stop sent` and `Panic cleared`.
+- [x] **Bench, `panic-stop.md` case 1 (regression):** Panic Stop and Clear Panic still show `Panic stop sent` and `Panic cleared`.
 - [x] QA plans and `PLAN.md` Backlog updated.
 
 ## Out of scope
@@ -151,7 +151,7 @@ std::string panicFailureMessage(const char *action, int status);
 - [x] Checks: native tests, purity, `./idf.sh build`, clean `git status`, `check-format.sh`, the `sendToUiQueue` and `SetGateway` greps (2026-12-08: 77/77 native, 12 in `RequestMessages`; 49/49 script tests; build exit 0, tree clean; format clean; no `SetGateway`; no `sendToUiQueue` in a handler)
 - [x] Docs: `server-connection.md` (case 4, cases 5 and 14–18), `panic-stop.md`, `lib_native/README.md`, CLAUDE.md (`httpclient/` row, the gateway), `PLAN.md` Backlog
 - [x] Fresh review of the whole branch (Opus) and its fix
-- [ ] Bench (Jeff): cases 4, 5, 14–19, `panic-stop.md` case 1
+- [x] Bench (Jeff, 2026-12-08): accepted as passing after `panic-stop.md` case 1, case 14 and a 401 on Panic Stop; cases 4, 5, 15, 16, 18 and 19 not run (see **Bench**)
 - [ ] On GitHub: the PR's four checks green; merged
 - [ ] Done (on `develop` after the merge): task file to `completed/`, `PLAN.md` checkbox, Status and Log
 
@@ -177,3 +177,11 @@ std::string panicFailureMessage(const char *action, int status);
 - **To the Backlog:** an SD save failure's modal overwritten by `Sync Complete` (pre-existing); `LoadScript`'s unchecked `valuestring` (pre-existing), under the script-parsing item.
 - **Deferred minors:** a sync refused at dequeue logs nothing (script logs INFO, panic WARN); `httpSyncHandler` has no `user_data` null check; the purity pattern misses `esp32s3/`, `rom/`, `xtensa/`, `lv_conf.h` and `#include_next` (the host build fails on them anyway); the lib README links this file's `completed/` path, which exists once it moves.
 - **Declined to judge, ruled:** each predates T-011 or is as designed: the 2 KB limit, the API key logs and the string race (Backlog); the full-screen modal (B); a 2xx with an empty or chunked body shows `Sync Complete` with nothing saved (the Server sends `Content-Length`); a press or a modal dropped on a full queue; a panic-state check after a panic POST across a drop (2 s, silent); `SetApiKey` before `Init`; the beacon-timeout limit (documented).
+
+**Bench** (2026-12-08, `1.0.0-dev.142` = `ca88817`, router mode against the laptop's Server; walk page generated from the two QA plans; Jeff: "looks good. pass the QA"):
+- **`panic-stop.md` case 1, pass:** `Sending panic stop`, `URL: http://192.168.40.92/api/panicStop, STATUS: 200` 30 ms later, then `Server panic state: panicked`; the Server logged `panic stop`. Clear Panic: `/api/panicClear`, `STATUS: 200`, then `Server panic state: clear`. Three more panic and clear rounds later gave the same.
+- **Case 14, pass, with Panic Stop for step 3:** with Server IP `192.168.40.9` (nothing there), a script press failed 5.02 s later with `HTTP request failed: ESP_ERR_HTTP_CONNECT` on `http://192.168.40.9/…`, and Panic Stop the same after 5.02 s. With the IP back and the laptop's Server stopped, two Panic Stops failed in 30 ms each (refused at once). Step 2's Sync not run.
+- **A wrong API key on Panic Stop** (`panic-stop.md` case 4's path): `STATUS: 401`, one modal; the next press, key restored, `STATUS: 200`.
+- **One modal per press (case 17, partly):** 16 presses (`Sending …`), 16 `Received UI message: 8`, across successes, connect failures and the 401. Case 15's no-reply path not seen.
+- No reboot, and no `HTTP request failed` other than `ESP_ERR_HTTP_CONNECT`. With socat stopped afterwards, the panic-state polls failed quietly (`Panic state check failed: ESP_ERR_HTTP_CONNECT`, no modal).
+- **Not run:** case 4 and 5 (refusals while amber or red), 15 (no reply), 16 (a 401 on a script and on Sync, the buttons kept across a reboot), 18 (dropped while queued) and 19 (a sync cut off mid-body). Their logic is pinned by the `RequestMessages` tests; their wiring (the refusal call sites, `shouldSaveSync` and the cut-off check in `SendSyncRequest`) has only the code read and the final review.
