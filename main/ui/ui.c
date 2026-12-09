@@ -216,7 +216,7 @@ void ui_event_mainscreen_btnsettings(lv_event_t * e)
     lv_event_code_t event_code = lv_event_get_code(e);
     lv_obj_t * target = lv_event_get_target(e);
     if(event_code == LV_EVENT_CLICKED) {
-        _ui_screen_change(&ui_settingsscreen, LV_SCR_LOAD_ANIM_OVER_BOTTOM, 500, 0, &ui_settingsscreen_screen_init);
+        _ui_screen_change(&ui_settingsscreen, LV_SCR_LOAD_ANIM_NONE, 0, 0, &ui_settingsscreen_screen_init);
     }
 }
 void ui_event_mainscreen_btnerrorack(lv_event_t * e)
@@ -275,7 +275,7 @@ void ui_event_settingsscreen_btnclose(lv_event_t * e)
     lv_event_code_t event_code = lv_event_get_code(e);
     lv_obj_t * target = lv_event_get_target(e);
     if(event_code == LV_EVENT_CLICKED) {
-        _ui_screen_change(&ui_mainscreen, LV_SCR_LOAD_ANIM_OVER_BOTTOM, 500, 0, &ui_mainscreen_screen_init);
+        _ui_screen_change(&ui_mainscreen, LV_SCR_LOAD_ANIM_NONE, 0, 0, &ui_mainscreen_screen_init);
         onSettingsClosed(e);
     }
 }

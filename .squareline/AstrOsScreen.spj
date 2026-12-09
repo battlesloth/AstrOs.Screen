@@ -10086,13 +10086,13 @@
                       {
                         "nid": 854999115,
                         "strtype": "CHANGE SCREEN/Fade_mode",
-                        "strval": "OVER_BOTTOM",
+                        "strval": "NONE",
                         "InheritedType": 3
                       },
                       {
                         "nid": 1945898429,
                         "strtype": "CHANGE SCREEN/Speed",
-                        "integer": 500,
+                        "integer": 0,
                         "InheritedType": 6
                       },
                       {
@@ -15300,13 +15300,13 @@
                       {
                         "nid": 78558740,
                         "strtype": "CHANGE SCREEN/Fade_mode",
-                        "strval": "OVER_BOTTOM",
+                        "strval": "NONE",
                         "InheritedType": 3
                       },
                       {
                         "nid": 574112575,
                         "strtype": "CHANGE SCREEN/Speed",
-                        "integer": 500,
+                        "integer": 0,
                         "InheritedType": 6
                       },
                       {

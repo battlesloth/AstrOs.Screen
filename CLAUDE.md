@@ -150,6 +150,10 @@ UI event handlers (`onScript1`…`onScript9`, `onPanicStop`, `onBack` / `onForwa
 - **One modal per request, decided after it ends:** `SendScriptCommand`, `SendSyncRequest` and `sendPanicPost` post `resultMessage(...)` once, after `esp_http_client_perform()` returns, reading `LinkState()` then, so a failure that came with a drop names WiFi. The HTTP event handlers only log and copy data: `HTTP_EVENT_DISCONNECTED` can fire twice for one request. A press, and the same request again when `wifiTask` dequeues it, is refused with `refusedMessage` while WiFi isn't `Connected` (`refuseUnlessConnected` in `main.cpp`).
 - **Boot never re-saves the WiFi credentials:** `saveServiceConfig` writes `wifiProven` `0`, so a save on every power-on would turn every password back into an unproven one. Only a Connect press saves; boot hands the saved network straight to the controller.
 - **Stack sizes** live in the `xTaskCreate` calls in `app_main`. `wifiTask`, `uiUpdateTask` and `wifiControllerTask` log their stack high-water mark; if it gets low, bump the stack rather than chasing the symptom.
+- **What keeps the display fast** (T-014, `.docs/qa/display.md`):
+  - LVGL's draw buffer stays in internal RAM. The panel refills from its framebuffer in PSRAM, so drawing into PSRAM as well starves the refill, and the image drifts sideways.
+  - `CONFIG_LCD_AVOID_TEAR_EFFECT_WITH_SEM` stays off. It made every strip of a redraw wait for the panel's next vsync, which was most of a screen change's time.
+  - Screen changes are instant. A slide redraws both screens for every frame, and at about 70 ms a frame it stutters.
 
 ### The AstrOs.Server contract
 
@@ -164,7 +168,7 @@ UI event handlers (`onScript1`…`onScript9`, `onPanicStop`, `onBack` / `onForwa
 
 ### SquareLine Studio (as it works today)
 
-The UI is designed in SquareLine Studio: open `.squareline/AstrOsScreen.spj` and export to `main/ui/`. Export overwrites `main/ui/`, so change screens in SquareLine and re-export rather than editing the generated C; event handler bodies live in `main.cpp`. Project B (UI speed) may replace SquareLine. If it does, this section and the formatter exclusions change with it.
+The UI is designed in SquareLine Studio: open `.squareline/AstrOsScreen.spj` and export to `main/ui/`. Export overwrites `main/ui/`, so change screens in SquareLine and re-export rather than editing the generated C; event handler bodies live in `main.cpp`. A small change can be made by hand if it goes into both `main/ui/` and the matching field of the `.spj`, which is JSON, so the next export writes the same code (T-014's instant screen changes: the `CHANGE SCREEN/Fade_mode` and `Speed` fields). Project B (UI speed) may replace SquareLine. If it does, this section and the formatter exclusions change with it.
 
 ## Conventions worth knowing
 
