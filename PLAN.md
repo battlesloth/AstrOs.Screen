@@ -5,10 +5,10 @@ Workflow rules: `CLAUDE.md` (Workflow section). Rationale and templates: `.docs/
 ## Status
 
 Active:  Release pipeline (C): T-001–T-003 done; T-004 held on purpose (Next). WiFi that recovers by itself (A) done 2026-12-08 (§ Completed projects)
-Now:     T-014 (a faster screen), standalone, from a bench investigation on 2026-12-09: benched, PR open. T-011 (PR #9) completed A on 2026-12-08
-Next:    The standalone T-012 and T-013, then maybe B (UI speed). The first `develop` → `main` merge, which publishes `v1.0.0-RC.1` and closes T-004, was to wait until A landed (Jeff, 2026-12-05); A has landed, and T-013 still comes before it
+Now:     T-013 (release-pipeline guards), before the first release (Jeff, 2026-12-09: T-013 first)
+Next:    The first release, right after T-013 (Jeff, 2026-12-09: "let's cut a release"): the `develop` → `main` merge publishes `v1.0.0-RC.1` and closes T-004, then `release/rel_1.0` cuts `v1.0.0`. Then T-012, and maybe B (UI speed)
 Blocked: none (`develop` is pushed and protected like AstrOs.ESP's)
-Last:    2026-12-08: T-011 done (PR #9, merged as `c1d2e9c`), completing A. A refused press says whether WiFi is reconnecting or off, a failed request names its cause, each request shows one modal, and a failed sync keeps the buttons. Jeff accepted the bench with cases 4, 5, 15, 16, 18 and 19 not run. Before it, the same day: T-010 done (PR #8)
+Last:    2026-12-09: T-014 done (PR #10, merged as `05c25cf`). A full-screen redraw went from 234 to 69 ms and a press highlight from 17 to 2 ms; screen changes are instant. 2026-12-08: T-011 done (PR #9, merged as `c1d2e9c`), completing A. A refused press says whether WiFi is reconnecting or off, a failed request names its cause, each request shows one modal, and a failed sync keeps the buttons. Jeff accepted the bench with cases 4, 5, 15, 16, 18 and 19 not run. Before it, the same day: T-010 done (PR #8)
 
 ## Release pipeline (C)
 
@@ -59,7 +59,7 @@ Decided by Jeff, 2026-12-07; task files still to write.
   - `next_tag.py rc` refuses when `v<VERSION>` is already released, i.e. `VERSION` wasn't bumped after a cut.
   - `next_tag.py release` checks that the branch's X.Y equals `VERSION`'s, so a typo in the branch name can't publish a release.
   - `version_gen.py` validates `VERSION` (`X.Y.Z`, read as `utf-8-sig`), so a bad bump fails in PR validation, not at the next RC.
-- [ ] **T-014**: A faster screen (Jeff, 2026-12-09, after a bench investigation): no vsync wait per strip, `-O2`, one LVGL draw buffer in internal RAM, instant screen switches. Task file: `.docs/tasks/T-014-faster-screen.md`. It takes B's quick wins. The tearing that remains (two framebuffers would fix it) stays with B.
+- [x] **T-014**: A faster screen (Jeff, 2026-12-09, after a bench investigation): no vsync wait per strip, `-O2`, one LVGL draw buffer in internal RAM, instant screen switches. Task file: `.docs/tasks/completed/T-014-faster-screen.md`. It takes B's quick wins. The tearing that remains (two framebuffers would fix it) stays with B.
 
 ## Backlog (unscheduled candidates)
 
@@ -165,6 +165,12 @@ Spec: `.docs/specs/20261205-1908-panic-stop-and-clear-design.md` (approved 2026-
 
 ## Log
 
+- 2026-12-09: T-014 done (PR #10, merged as `05c25cf`): a faster screen, from a bench investigation with a temporary timing probe (not committed)
+  - The vsync wait per strip off (`CONFIG_LCD_AVOID_TEAR_EFFECT_WITH_SEM`): a page change had spent 224 of its 243 ms waiting
+  - `-O2`, and one 20-line LVGL draw buffer in internal RAM instead of two 100-line buffers in PSRAM, whose traffic starved the panel's refill (the image drifted sideways)
+  - Instant screen changes instead of the 500 ms slide, edited by hand in `ui.c` and the `.spj` at Jeff's request
+  - Bench (`1.0.0-dev.146`): full-screen redraw 234 → 69 ms, press highlight 17 → 2 ms, internal RAM low point 51,511 bytes. New QA plan `display.md`, cases 1–6 passed
+  - Accepted (Jeff): some tearing (two framebuffers, with B), and the ~170 ms pop-up and boot fade
 - 2026-12-08: T-011 done (PR #9, merged as `c1d2e9c`), completing A; a failed press names its cause, and a failed sync keeps the buttons
   - `lib_native/AstrOsRequestMessages`: `refusedMessage`, `resultMessage`, `shouldSaveSync` and `panicFailureMessage`. 12 tests in suite `RequestMessages` (77 in all)
   - One modal per request, posted after `esp_http_client_perform()` returns and reading `LinkState()` then, so a failure that came with a drop names WiFi. The HTTP event handlers only log and copy, which ended the double modals
