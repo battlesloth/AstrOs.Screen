@@ -122,3 +122,13 @@ The SD card can work loose in the case. Before the fix (`5669480`), a card that 
 - The main screen comes up with the default buttons and an `SD Card error` modal. WiFi connects, and Panic Stop works.
 - Sync gets `Failed to save scripts`, since there's nowhere to save.
 - (2) the card mounts (`SD Card mounted successfully`), and the synced buttons are back.
+
+### 16. A malformed `VERSION` fails the build
+1. `printf '1.0\n' > VERSION && ./idf.sh reconfigure`
+2. `printf '\xef\xbb\xbf1.0.0\r\n' > VERSION && ./idf.sh reconfigure`, then `python3 -c "import json; print(json.load(open('build/project_description.json'))['project_version'])"`.
+3. `git checkout VERSION && ./idf.sh reconfigure`
+
+**Expected:**
+- (1) configure fails with `version_gen failed (exit 2)`, naming the file and `'1.0'` (T-013). An `-RC.N` suffix fails the same way. A pull request with such a bump fails its `build` check.
+- (2) a byte-order mark and CRLF are ignored: `1.0.0-dev.N`.
+- (3) back to the real version.

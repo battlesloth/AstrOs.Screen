@@ -7,8 +7,10 @@ ESP-IDF embeds in esp_app_desc_t.version (the "App version:" boot line). Rules, 
 
   - HEAD carries version tags (vX.Y.Z or vX.Y.Z-RC.N): the highest release tag wins, else the
     highest RC; the leading "v" is stripped.
-  - Otherwise: <VERSION without any -RC.N>-dev.<git rev-list --count HEAD>.
+  - Otherwise: <VERSION>-dev.<git rev-list --count HEAD>.
   - git unusable (not a repo, git missing, dubious ownership): <VERSION>-dev.0, exit status 3.
+  - VERSION not X.Y.Z (T-013; whitespace and a UTF-8 byte-order mark are ignored): the reason on stderr,
+    nothing on stdout, exit status 2, so CMake's configure fails and a bad bump fails its PR's build.
 
 The dev number counts every commit, not commits since the last tag: RC tags sit on main's merge
 commits, which develop never reaches, so a since-tag count would stay at 0 there.
@@ -29,12 +31,23 @@ import sys
 from pathlib import Path
 
 VERSION_TAG_RE = re.compile(r"^v\d+\.\d+\.\d+(-RC\.\d+)?$", re.ASCII)
+BASE_VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$", re.ASCII)
+EXIT_BAD_VERSION = 2
 EXIT_GIT_FALLBACK = 3
 
 
 def read_base_version(path: Path) -> str:
-    """The VERSION file's contents with all whitespace removed (CRLF included). Raises if it is missing."""
-    return "".join(path.read_text(encoding="utf-8").split())
+    """The VERSION file's contents with all whitespace (CRLF included) and any byte-order mark removed.
+
+    Raises FileNotFoundError if it is missing, UnicodeDecodeError (a ValueError) if it isn't UTF-8.
+    """
+    return "".join(path.read_text(encoding="utf-8-sig").split())
+
+
+def validate_base_version(base: str) -> None:
+    """Raises ValueError unless base is X.Y.Z, in ASCII digits."""
+    if not BASE_VERSION_RE.fullmatch(base):
+        raise ValueError(f"VERSION must be X.Y.Z, got {base!r}")
 
 
 def _tag_key(tag: str) -> tuple[int, ...]:
@@ -48,8 +61,7 @@ def resolve_version(base_version: str, head_tags: list[str], commit_count: int |
     candidates = releases or version_tags
     if candidates:
         return max(candidates, key=_tag_key)[1:]
-    base = re.sub(r"-RC\.\d+$", "", base_version, flags=re.IGNORECASE)
-    return f"{base}-dev.{commit_count if commit_count is not None else 0}"
+    return f"{base_version}-dev.{commit_count if commit_count is not None else 0}"
 
 
 class GitError(Exception):
@@ -119,9 +131,13 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         base = read_base_version(repo / "VERSION")
+        validate_base_version(base)
     except FileNotFoundError:
         print(f"version_gen: {repo / 'VERSION'} not found; using 0.0.0", file=sys.stderr)
         base = "0.0.0"
+    except ValueError as e:
+        print(f"version_gen: {repo / 'VERSION'}: {e}", file=sys.stderr)
+        return EXIT_BAD_VERSION
 
     try:
         head_tags = _git(repo, "tag", "--points-at", "HEAD").splitlines()

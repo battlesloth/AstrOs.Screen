@@ -15,8 +15,9 @@ Resolves the firmware version from `../VERSION` and git. The root `CMakeLists.tx
 Run it standalone to see what a build would get:
 
 ```bash
-python3 scripts/version_gen.py           # e.g. 1.0.0-dev.42; exit 3 means git was unusable and it fell back to -dev.0
+python3 scripts/version_gen.py           # e.g. 1.0.0-dev.42; exit 3 means git was unusable and it fell back to -dev.0,
+                                         # exit 2 that VERSION isn't X.Y.Z (configure fails)
 python3 scripts/version_gen.py --deps    # the files whose change re-runs CMake configure
 ```
 
-T-004's `next_tag.py` imports `read_base_version` and `VERSION_TAG_RE` from it.
+T-004's `next_tag.py` imports `read_base_version`, `validate_base_version` and `VERSION_TAG_RE` from it.

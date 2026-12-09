@@ -31,6 +31,7 @@ Design: `.docs/specs/20261205-1114-workflow-and-release-pipeline-design.md` (`PL
 - **HEAD carries version tags** (`vX.Y.Z` or `vX.Y.Z-RC.N`): the highest release tag, else the highest RC, without the `v`. A commit tagged both `v1.0.0-RC.3` and `v1.0.0` builds as `1.0.0`.
 - **Otherwise:** `<VERSION>-dev.<N>`, with N = `git rev-list --count HEAD` (all commits, not since the last tag, so `develop`'s number keeps climbing even though RC tags sit on `main`).
 - **git unusable** (not a repo, dubious ownership): `<VERSION>-dev.0`, with a CMake warning.
+- **`VERSION` not `X.Y.Z`** (whitespace and a UTF-8 byte-order mark are ignored): `version_gen.py` exits 2 and configure fails, so a bad bump fails its PR's build (T-013).
 
 The version shows in the boot log (`App version:      1.0.0-dev.N`), in `esp_app_desc_t.version` (what OTA will compare), and in `build/project_description.json` (`project_version`).
 
@@ -44,7 +45,12 @@ The version shows in the boot log (`App version:      1.0.0-dev.N`), in `esp_app
 
 **How the two workflows run.** Each has three jobs:
 
-- **compute-tag:** `scripts/next_tag.py rc` or `release <branch>` picks the tag. A malformed `VERSION` or branch exits 2, never producing a garbage tag. The job then pushes an annotated tag as `github-actions[bot]`, using `GITHUB_TOKEN`; there are no commits back and no PAT.
+- **compute-tag:** `scripts/next_tag.py rc` or `release <branch>` picks the tag. It exits 2, never producing a wrong tag (T-013 added the last two):
+  - for a malformed `VERSION` or branch;
+  - for an RC once `v<VERSION>` is released (bump `VERSION` first, step 4);
+  - for a release branch whose X.Y isn't `VERSION`'s.
+
+  Otherwise the job pushes an annotated tag as `github-actions[bot]`, using `GITHUB_TOKEN`; there are no commits back and no PAT.
 - **build:** `./idf.sh build` with docker, then `./idf.sh exec scripts/package.sh <version> wz8048c050`. `package.sh` refuses unless the binary embeds that exact version. It merges the image with `esptool.py merge_bin @flash_args`, so offsets follow the partition table.
 - **release:** `gh release create` with the three files. RCs are marked pre-release.
 

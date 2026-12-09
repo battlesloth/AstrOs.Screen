@@ -94,19 +94,35 @@ class ResolveVersionTest(unittest.TestCase):
     def test_non_version_tags_ignored(self):
         self.assertEqual(version_gen.resolve_version("1.0.0", ["v.0.3.0", "test", "v1.0"], 7), "1.0.0-dev.7")
 
-    def test_rc_suffix_stripped_from_base(self):
-        self.assertEqual(version_gen.resolve_version("1.1.0-RC.2", [], 3), "1.1.0-dev.3")
-
-    def test_lowercase_rc_suffix_stripped_from_base(self):
-        self.assertEqual(version_gen.resolve_version("1.1.0-rc.2", [], 3), "1.1.0-dev.3")
-
     def test_git_failed_falls_back_to_dev_0(self):
         self.assertEqual(version_gen.resolve_version("1.0.0", [], None), "1.0.0-dev.0")
+
+
+class ValidateBaseVersionTest(unittest.TestCase):
+    def test_x_y_z_accepted(self):
+        for base in ("1.0.0", "10.20.30", "0.0.1"):
+            with self.subTest(base=base):
+                version_gen.validate_base_version(base)
+
+    def test_anything_else_rejected(self):
+        # T-002 tolerated an -RC.N suffix; next_tag.py rc never did, so a bad bump would surface only at the RC.
+        for base in ("1.0", "1.1.0-RC.2", "1.1.0-rc.2", "", "v1.0.0", "1.0.0.0", "1.0.x", "\uff11.0.0"):
+            with self.subTest(base=base), self.assertRaises(ValueError):
+                version_gen.validate_base_version(base)
+
+    def test_error_names_the_value(self):
+        with self.assertRaises(ValueError) as caught:
+            version_gen.validate_base_version("1.0")
+        self.assertIn("'1.0'", str(caught.exception))
 
 
 class ReadBaseVersionTest(TempDir):
     def test_crlf_and_whitespace_stripped(self):
         (self.dir / "VERSION").write_bytes(b" 1.0.0\r\n")
+        self.assertEqual(version_gen.read_base_version(self.dir / "VERSION"), "1.0.0")
+
+    def test_byte_order_mark_dropped(self):
+        (self.dir / "VERSION").write_bytes(b"\xef\xbb\xbf1.0.0\r\n")
         self.assertEqual(version_gen.read_base_version(self.dir / "VERSION"), "1.0.0")
 
 
@@ -130,6 +146,36 @@ class CliTest(TempDir):
         result = self.cli()
         self.assertEqual((result.returncode, result.stdout), (3, "1.0.0-dev.0\n"))
         self.assertIn("git", result.stderr)
+
+    def test_malformed_version_exits_2(self):
+        self.make_repo(1)
+        (self.dir / "VERSION").write_text("1.0\n")
+        result = self.cli()
+        self.assertEqual((result.returncode, result.stdout), (2, ""))
+        self.assertIn("'1.0'", result.stderr)
+
+    def test_rc_suffix_in_version_exits_2(self):
+        self.make_repo(1)
+        (self.dir / "VERSION").write_text("1.1.0-RC.2\n")
+        self.assertEqual(self.cli().returncode, 2)
+
+    def test_malformed_version_without_git_exits_2_not_3(self):
+        (self.dir / "VERSION").write_text("1.0\n")
+        result = self.cli()
+        self.assertEqual((result.returncode, result.stdout), (2, ""))
+
+    def test_undecodable_version_exits_2(self):
+        self.make_repo(1)
+        (self.dir / "VERSION").write_bytes(b"\xff\xfe1.0.0\n")
+        result = self.cli()
+        self.assertEqual((result.returncode, result.stdout), (2, ""))
+        self.assertIn("VERSION", result.stderr)
+
+    def test_byte_order_mark_version(self):
+        self.make_repo(1)
+        (self.dir / "VERSION").write_bytes(b"\xef\xbb\xbf1.0.0\n")
+        result = self.cli()
+        self.assertEqual((result.returncode, result.stdout), (0, "1.0.0-dev.1\n"), result.stderr)
 
     def test_missing_version_file_counts_as_0_0_0(self):
         self.make_repo(1)
@@ -174,6 +220,11 @@ class DepsTest(TempDir):
         deps = self.deps()
         self.assertIn(self.dir / ".git" / "HEAD", deps)
         self.assertFalse(any("refs/heads" in str(p) for p in deps), deps)
+
+    def test_malformed_version_still_lists_deps(self):
+        self.make_repo(1)
+        (self.dir / "VERSION").write_text("1.0\n")
+        self.assertIn(self.dir / "VERSION", self.deps())
 
     def test_not_a_repo_lists_only_version(self):
         self.assertEqual(self.deps(), [self.dir / "VERSION"])
