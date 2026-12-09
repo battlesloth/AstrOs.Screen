@@ -5,7 +5,7 @@ Workflow rules: `CLAUDE.md` (Workflow section). Rationale and templates: `.docs/
 ## Status
 
 Active:  Release pipeline (C): T-001–T-003 done; T-004 held on purpose (Next). WiFi that recovers by itself (A) done 2026-12-08 (§ Completed projects)
-Now:     T-014 (a faster screen), standalone, from a bench investigation on 2026-12-09. T-011 (PR #9) completed A on 2026-12-08
+Now:     T-014 (a faster screen), standalone, from a bench investigation on 2026-12-09: benched, PR open. T-011 (PR #9) completed A on 2026-12-08
 Next:    The standalone T-012 and T-013, then maybe B (UI speed). The first `develop` → `main` merge, which publishes `v1.0.0-RC.1` and closes T-004, was to wait until A landed (Jeff, 2026-12-05); A has landed, and T-013 still comes before it
 Blocked: none (`develop` is pushed and protected like AstrOs.ESP's)
 Last:    2026-12-08: T-011 done (PR #9, merged as `c1d2e9c`), completing A. A refused press says whether WiFi is reconnecting or off, a failed request names its cause, each request shows one modal, and a failed sync keeps the buttons. Jeff accepted the bench with cases 4, 5, 15, 16, 18 and 19 not run. Before it, the same day: T-010 done (PR #8)

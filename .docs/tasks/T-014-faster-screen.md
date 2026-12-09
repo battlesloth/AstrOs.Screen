@@ -43,11 +43,11 @@ Jeff accepted some tearing: the panel can show a frame while it's being copied (
 
 ## Acceptance criteria
 
-- [ ] `./idf.sh build` passes.
-- [ ] Switching between the main screen and Settings has no slide, and the image never shifts or jumps.
-- [ ] With one draw buffer, internal RAM's lowest free point during a bench run is above 40,000 bytes. The two-buffer run's was 19,899.
-- [ ] The timing probe is not in the commit.
-- [ ] `.docs/qa/display.md` exists, and its cases pass on the bench.
+- [x] `./idf.sh build` passes.
+- [x] Switching between the main screen and Settings has no slide, and the image never shifts or jumps.
+- [x] With one draw buffer, internal RAM's lowest free point during a bench run is above 40,000 bytes. The two-buffer run's was 19,899.
+- [x] The timing probe is not in the commit.
+- [x] `.docs/qa/display.md` exists, and its cases pass on the bench.
 
 ## Out of scope
 
@@ -61,3 +61,25 @@ Jeff accepted some tearing: the panel can show a frame while it's being copied (
 - `./idf.sh build` passes, and `scripts/check-format.sh origin/develop HEAD` passes.
 - Bench, with the probe still in: flash, switch screens and press buttons, and read the probe's internal RAM low point from the serial log. That build differs from the commit only by the probe.
 - Bench: `.docs/qa/display.md`'s cases on the Screen.
+
+## Implementation checklist
+
+- [x] `sdkconfig`: the vsync wait off, `-O2` (configure normalized the rest).
+- [x] `WZ8048C050.c`: one 20-line draw buffer in internal RAM, with the comment.
+- [x] `ui.c` and `.spj`: instant screen changes, both directions.
+- [x] Bench with the probe: frame times and internal RAM (below).
+- [x] Probe removed; `./idf.sh build` passes (the app is 16% under its partition); `check-format.sh origin/develop HEAD` passes (no C/C++ files it covers changed).
+- [x] `.docs/qa/display.md`; `CLAUDE.md`'s display rule and SquareLine note.
+
+## Bench
+
+2026-12-09. Build `1.0.0-dev.146`: this branch at the task-file commit, plus the uncommitted change and the probe. Jeff walked `display.md` cases 1 to 6 from a generated walk page: all passed.
+
+| | Two buffers (before) | One buffer |
+|---|---|---|
+| Internal RAM, lowest free | 19,899 bytes | 51,511 bytes |
+| Full-screen redraw, median | 68 ms | 69 ms |
+| Press highlight, median | 2 ms | 2 ms |
+
+No crash or reset in either boot. The committed build differs from the benched one only by the probe's logging.
+
