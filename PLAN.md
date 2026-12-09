@@ -5,7 +5,7 @@ Workflow rules: `CLAUDE.md` (Workflow section). Rationale and templates: `.docs/
 ## Status
 
 Active:  Release pipeline (C): T-001–T-003 done; T-004 held on purpose (Next). WiFi that recovers by itself (A) done 2026-12-08 (§ Completed projects)
-Now:     Nothing in progress. T-011 (PR #9) completed A on 2026-12-08
+Now:     T-014 (a faster screen), standalone, from a bench investigation on 2026-12-09. T-011 (PR #9) completed A on 2026-12-08
 Next:    The standalone T-012 and T-013, then maybe B (UI speed). The first `develop` → `main` merge, which publishes `v1.0.0-RC.1` and closes T-004, was to wait until A landed (Jeff, 2026-12-05); A has landed, and T-013 still comes before it
 Blocked: none (`develop` is pushed and protected like AstrOs.ESP's)
 Last:    2026-12-08: T-011 done (PR #9, merged as `c1d2e9c`), completing A. A refused press says whether WiFi is reconnecting or off, a failed request names its cause, each request shows one modal, and a failed sync keeps the buttons. Jeff accepted the bench with cases 4, 5, 15, 16, 18 and 19 not run. Before it, the same day: T-010 done (PR #8)
@@ -59,6 +59,7 @@ Decided by Jeff, 2026-12-07; task files still to write.
   - `next_tag.py rc` refuses when `v<VERSION>` is already released, i.e. `VERSION` wasn't bumped after a cut.
   - `next_tag.py release` checks that the branch's X.Y equals `VERSION`'s, so a typo in the branch name can't publish a release.
   - `version_gen.py` validates `VERSION` (`X.Y.Z`, read as `utf-8-sig`), so a bad bump fails in PR validation, not at the next RC.
+- [ ] **T-014**: A faster screen (Jeff, 2026-12-09, after a bench investigation): no vsync wait per strip, `-O2`, one LVGL draw buffer in internal RAM, instant screen switches. Task file: `.docs/tasks/T-014-faster-screen.md`. It takes B's quick wins. The tearing that remains (two framebuffers would fix it) stays with B.
 
 ## Backlog (unscheduled candidates)
 
