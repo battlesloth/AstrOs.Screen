@@ -55,7 +55,7 @@ Decided by Jeff, 2026-12-07; task files still to write.
   - Today, if `xQueueSendToFront` times out after 500 ms (10 items queued behind a slow request), `onPanicStop` empties `PanicSlot` and logs `Panic button dropped`, with no modal: the operator thinks the droid stopped.
   - Jeff's ruling (T-006 reviewer's suggestion): `wifiTask` takes the slot at the top of each loop (at least every 500 ms), and a wake-up that can't be queued leaves its action in the slot instead of cancelling it. It goes out as soon as the current request finishes, ahead of the queued scripts; the last tap still wins.
   - It changes CLAUDE.md's Panic button rule.
-- [ ] **T-013**: Release-pipeline guards. Before the first `develop` → `main` merge. Jeff chose all three:
+- [ ] **T-013**: Release-pipeline guards. Before the first `develop` → `main` merge. Task file: `.docs/tasks/T-013-release-guards.md`. Jeff chose all three:
   - `next_tag.py rc` refuses when `v<VERSION>` is already released, i.e. `VERSION` wasn't bumped after a cut.
   - `next_tag.py release` checks that the branch's X.Y equals `VERSION`'s, so a typo in the branch name can't publish a release.
   - `version_gen.py` validates `VERSION` (`X.Y.Z`, read as `utf-8-sig`), so a bad bump fails in PR validation, not at the next RC.
