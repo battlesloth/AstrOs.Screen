@@ -43,12 +43,12 @@ Tests first (`superpowers:test-driven-development`), seen failing, then the code
 
 ## Acceptance criteria
 
-- [ ] `python3 -m unittest discover -s scripts -p 'test_*.py'` passes, with each new test seen failing first.
-- [ ] `next_tag.py rc` exits 2 once `v<VERSION>` is tagged, and still prints `v1.0.0-RC.1` in this repo today.
-- [ ] `next_tag.py release release/rel_1.1` exits 2 here, naming `release/rel_1.0`. `release/rel_1.0` prints `v1.0.0`.
-- [ ] `VERSION` set to `1.0` makes `./idf.sh reconfigure` fail with the reason. A `VERSION` with a byte-order mark builds as `1.0.0-dev.N`.
-- [ ] `./idf.sh build` passes with the real `VERSION`.
-- [ ] Docs updated.
+- [x] `python3 -m unittest discover -s scripts -p 'test_*.py'` passes, with each new test seen failing first.
+- [x] `next_tag.py rc` exits 2 once `v<VERSION>` is tagged, and still prints `v1.0.0-RC.1` in this repo today.
+- [x] `next_tag.py release release/rel_1.1` exits 2 here, naming `release/rel_1.0`. `release/rel_1.0` prints `v1.0.0`.
+- [x] `VERSION` set to `1.0` makes `./idf.sh reconfigure` fail with the reason. A `VERSION` with a byte-order mark builds as `1.0.0-dev.N`.
+- [x] `./idf.sh build` passes with the real `VERSION`.
+- [x] Docs updated.
 
 ## Out of scope
 
@@ -64,3 +64,18 @@ Tests first (`superpowers:test-driven-development`), seen failing, then the code
 - A throwaway local tag `v1.0.0` (deleted after, never pushed) makes `next_tag.py rc` exit 2.
 - `printf '1.0\n' > VERSION && ./idf.sh reconfigure` fails with `version_gen failed (exit 2)` naming `1.0`. A `VERSION` with a byte-order mark reconfigures as `1.0.0-dev.N`. Then `git checkout VERSION`.
 - `./idf.sh build` passes.
+
+## Implementation checklist
+
+- [x] Tests first: 18 new in `test_next_tag.py` and `test_version_gen.py`, and T-002's two suffix tests removed. Seen failing: 11 failures and 24 errors, all from the missing guards, the missing `validate_base_version` and the new `VERSION` argument.
+- [x] `version_gen.py`: `validate_base_version`, `utf-8-sig`, exit 2; no more suffix stripping.
+- [x] `next_tag.py`: the RC-after-release and branch-vs-`VERSION` guards.
+- [x] Green: 65 tests, also under `LC_ALL=C`.
+- [x] End to end here:
+  - `rc` printed `v1.0.0-RC.1`;
+  - `release release/rel_1.0` printed `v1.0.0`;
+  - `release/rel_1.1` exited 2, naming `release/rel_1.0`;
+  - a throwaway local `v1.0.0` tag made `rc` exit 2 (the tag was deleted, never pushed).
+- [x] In the container: `VERSION` `1.0` made `./idf.sh reconfigure` exit 2 with `version_gen failed (exit 2) … got '1.0'`. A byte-order mark plus CRLF configured as `1.0.0-dev.151`. `./idf.sh build` passes with the real `VERSION`.
+- [x] Docs: `CLAUDE.md` (versioning, compute-tag), `scripts/README.md`, both docstrings, `local-build.md` case 16.
+
