@@ -4,33 +4,39 @@
 #include <esp_err.h>
 #include <esp_http_client.h>
 #include <string>
+#include <request_messages.hpp>
 
 class AstrOsHttpClient
 {
 private:
     std::string apiKey;
-    std::string gateway;
     std::string host;
     bool useHost;
     std::string getDestination();
+    void sendPanicPost(const char *path, RequestKind kind);
+
 public:
     AstrOsHttpClient();
     ~AstrOsHttpClient();
-    void Init(QueueHandle_t queue, char * apiKey);
+    void Init(QueueHandle_t queue, char *apiKey);
 
     static QueueHandle_t queue;
 
-    void SetApiKey(const char * apiKey);
-    void SetGateway(const char * host);
-    void SetHost(const char * host);
+    void SetApiKey(const char *apiKey);
+    void SetHost(const char *host);
     void SetUseHost(bool useHost);
 
     void SendSyncRequest();
     void SendScriptCommand(std::string scriptId);
     void SendPanicStop();
+    void SendPanicClear();
+    // Posts PANIC_STATE ("1" panicked, "0" not); a failure is logged, never shown.
+    void CheckPanicState();
 };
 
-extern AstrOsHttpClient httpClient;
+// Reads {"inPanicStop": <bool>} from body's first len bytes. Returns false, leaving *inPanicStop, if it's absent.
+bool parsePanicState(const char *body, int len, bool *inPanicStop);
 
+extern AstrOsHttpClient httpClient;
 
 #endif

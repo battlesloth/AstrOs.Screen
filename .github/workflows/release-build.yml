@@ -1,0 +1,99 @@
+name: Release Build
+
+# A new release/rel_X.Y branch tags vX.Y.0; each later push to it tags the next patch, vX.Y.<N+1>.
+# Both publish a full GitHub release.
+
+on:
+  push:
+    branches:
+      - 'release/rel_*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# Serialize per release line: two patch pushes must not compute the same tag.
+concurrency:
+  group: release-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  compute-tag:
+    name: Compute and push the release tag
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      version: ${{ steps.tag.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Compute and push the release tag
+        id: tag
+        run: |
+          set -euo pipefail
+          # next_tag.py refuses anything but release/rel_X.Y (exit 2), so a manual run from
+          # another branch fails here instead of tagging.
+          TAG=$(python3 scripts/next_tag.py release "$GITHUB_REF_NAME")
+          VERSION=${TAG#v}
+          echo "Creating ${TAG}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG" -m "Release $VERSION"
+          git push origin "$TAG"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build and package
+    needs: compute-tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      IDF_CONTAINER_ENGINE: docker
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch tags, so version_gen.py sees the new release tag
+        run: git fetch --tags origin
+
+      - name: Build
+        run: ./idf.sh build
+
+      - name: Package (refuses unless the binary embeds this version)
+        env:
+          VERSION: ${{ needs.compute-tag.outputs.version }}
+        run: ./idf.sh exec scripts/package.sh "$VERSION" wz8048c050
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 5
+
+  release:
+    name: Publish the GitHub release
+    needs: [compute-tag, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: firmware
+          path: artifacts/
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.compute-tag.outputs.tag }}
+          VERSION: ${{ needs.compute-tag.outputs.version }}
+        run: |
+          set -euo pipefail
+          ls -l artifacts/
+          gh release create "$TAG" artifacts/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "$TAG" \
+            --notes "Stable release $VERSION."

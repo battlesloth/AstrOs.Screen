@@ -1,0 +1,105 @@
+name: PR Validation
+
+on:
+  pull_request:
+    branches:
+      - main
+      - develop
+      - 'release/rel_*'
+  workflow_dispatch:
+
+# A new push to the same PR cancels the run in flight.
+concurrency:
+  group: pr-validation-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build (ESP-IDF v5.2.2 container)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # version_gen.py counts commits (git rev-list --count HEAD): needs the full history.
+          fetch-depth: 0
+
+      - name: Build with ./idf.sh (the same script as local builds)
+        env:
+          IDF_CONTAINER_ENGINE: docker
+        run: ./idf.sh build
+
+  format:
+    name: clang-format (changed files)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Both the PR base and head must be in history for the diff.
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Install pinned clang-format
+        run: |
+          pip install 'clang-format==18.1.8'
+          clang-format --version
+
+      - name: Check changed C/C++ files
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if [ -z "${BASE_SHA:-}" ] || [ -z "${HEAD_SHA:-}" ]; then
+            echo "No PR context (workflow_dispatch): comparing HEAD with origin/develop."
+            BASE_SHA=$(git rev-parse origin/develop)
+            HEAD_SHA=$(git rev-parse HEAD)
+          fi
+          # base.sha is the base branch's tip, which may have moved on since the PR branched.
+          # Diff from the merge base so only the PR's own changes are checked.
+          scripts/check-format.sh "$(git merge-base "$BASE_SHA" "$HEAD_SHA")" "$HEAD_SHA"
+
+  script-tests:
+    name: Build-script unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          # The ESP-IDF v5.2.2 image's Python, where version_gen.py runs during builds.
+          python-version: '3.10'
+
+      - name: Install pinned clang-format (the check-format tests skip without it)
+        run: |
+          pip install 'clang-format==18.1.8'
+          clang-format --version
+
+      - name: Run unittests
+        run: python3 -m unittest discover -s scripts -p 'test_*.py' -v
+
+  native-tests:
+    name: Native unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      # lib_native/ is PURE: no ESP-IDF, FreeRTOS, driver, LVGL or cJSON headers (lib_native/README.md).
+      - name: Check lib_native purity
+        run: scripts/check-native-purity.sh
+
+      # The runner's g++ and cmake; googletest is fetched pinned by URL and SHA-256 (test/CMakeLists.txt).
+      - name: Build and run the native tests
+        run: |
+          cmake --version | head -1
+          g++ --version | head -1
+          scripts/native-tests.sh

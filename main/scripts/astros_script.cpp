@@ -120,11 +120,8 @@ void AstrosScript::DefaultScript()
 {
     scripts.clear();
 
-    std::vector<script_cmd_t> emptyPage = {
-        {"None", "0"}, {"None", "0"}, {"None", "0"}, 
-        {"None", "0"}, {"None", "0"}, {"None", "0"}, 
-        {"None", "0"}, {"None", "0"}, {"None", "0"}
-    };
+    std::vector<script_cmd_t> emptyPage = {{"None", "0"}, {"None", "0"}, {"None", "0"}, {"None", "0"}, {"None", "0"},
+                                           {"None", "0"}, {"None", "0"}, {"None", "0"}, {"None", "0"}};
 
     scripts.push_back(emptyPage);
     this->page = 0;

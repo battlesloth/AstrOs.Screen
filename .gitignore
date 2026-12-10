@@ -1,7 +1,18 @@
 .vscode/
 build/
 managed_components/
-*.lock
 
 .squareline/autosave/
 .squareline/backup/
+
+# Git worktrees (isolated feature branches)
+.worktrees/
+
+# Python bytecode (scripts/ tests)
+__pycache__/
+
+# Release artifacts from scripts/package.sh
+artifacts/
+
+# Native unit tests (scripts/native-tests.sh)
+build-native/

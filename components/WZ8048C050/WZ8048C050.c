@@ -298,15 +298,14 @@ void WZ8048C050_Init()
     // initialize LVGL draw buffers
     lv_disp_draw_buf_init(&disp_buf, buf1, buf2, LCD_H_RES * LCD_V_RES);
 #else
-    ESP_LOGI(TAG, "Allocate separate LVGL draw buffers from PSRAM");
-    buf1 =
-        heap_caps_malloc(LCD_H_RES * 100 * sizeof(lv_color_t), MALLOC_CAP_SPIRAM);
+    // One 20-line draw buffer, in internal RAM. The panel refills its bounce buffers from the framebuffer in
+    // PSRAM, and LVGL drawing into PSRAM as well starves that refill: the image drifts sideways. A second
+    // buffer would sit idle, because the flush copies each strip into the framebuffer before it returns, so
+    // buf2 stays NULL.
+    ESP_LOGI(TAG, "Allocate the LVGL draw buffer from internal RAM");
+    buf1 = heap_caps_malloc(LCD_H_RES * 20 * sizeof(lv_color_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     assert(buf1);
-    buf2 =
-        heap_caps_malloc(LCD_H_RES * 100 * sizeof(lv_color_t), MALLOC_CAP_SPIRAM);
-    assert(buf2);
-    // initialize LVGL draw buffers
-    lv_disp_draw_buf_init(&disp_buf, buf1, buf2, LCD_H_RES * 100);
+    lv_disp_draw_buf_init(&disp_buf, buf1, buf2, LCD_H_RES * 20);
 #endif // CONFIG_LCD_DOUBLE_FB
 
     ESP_LOGI(TAG, "Register display driver to LVGL");

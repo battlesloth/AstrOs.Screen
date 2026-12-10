@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+#
+# Pre-commit hook: format staged C/C++ files with clang-format and re-stage them.
+# Same exclusions as scripts/check-format.sh and CI: main/ui/, .squareline/, components/.
+#
+# Activate once per clone:
+#   git config core.hooksPath .githooks
+#
+# Needs clang-format 18.1.8: $CLANG_FORMAT, else clang-format on PATH, else PlatformIO's copy.
+#   pip install 'clang-format==18.1.8'
+#
+# Bypass in an emergency: git commit --no-verify
+
+set -euo pipefail
+
+if [ -n "${CLANG_FORMAT:-}" ]; then
+    CF="$CLANG_FORMAT"
+elif command -v clang-format &>/dev/null; then
+    CF="clang-format"
+elif [ -x "${HOME}/.platformio/penv/bin/clang-format" ]; then
+    CF="${HOME}/.platformio/penv/bin/clang-format"
+else
+    echo "pre-commit: clang-format not found. Skipping format check."
+    echo "  Install with: pip install 'clang-format==18.1.8'"
+    exit 0
+fi
+
+reformatted=()
+partial=()
+
+while IFS= read -r file; do
+    case "$file" in
+    main/ui/* | .squareline/* | components/*) continue ;;
+    esac
+
+    # Partly staged (e.g. staged by hunk): formatting and re-staging the whole file would commit
+    # the unstaged hunks too. Leave it alone; CI's format check still covers it.
+    if ! git diff --quiet -- "$file"; then
+        partial+=("$file")
+        continue
+    fi
+
+    before=$(git hash-object "$file")
+    "$CF" -i "$file"
+    after=$(git hash-object "$file")
+    if [ "$before" != "$after" ]; then
+        reformatted+=("$file")
+        git add "$file"
+    fi
+done < <(git diff --cached --name-only --diff-filter=ACMR -- '*.c' '*.cpp' '*.h' '*.hpp')
+
+if [ ${#reformatted[@]} -gt 0 ]; then
+    echo "pre-commit: clang-format reformatted ${#reformatted[@]} file(s):"
+    printf '  %s\n' "${reformatted[@]}"
+fi
+if [ ${#partial[@]} -gt 0 ]; then
+    echo "pre-commit: not formatted (unstaged changes too; run $CF -i on them before pushing):"
+    printf '  %s\n' "${partial[@]}"
+fi

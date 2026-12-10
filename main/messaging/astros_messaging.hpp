@@ -1,7 +1,8 @@
 #ifndef __ASTROS_MESSAGING_HPP
 #define __ASTROS_MESSAGING_HPP
 
-enum class AstrOsUiMessageType {
+enum class AstrOsUiMessageType
+{
     UNKNOWN,
     CLEAR_LOADING_SCREEN,
     SSID_DETECTED,
@@ -12,15 +13,18 @@ enum class AstrOsUiMessageType {
     GET_WIFI_CREDS,
     MODAL_MESSAGE,
     UPDATE_BUTTON_NAMES,
-    SCRIPTS_RECEIVED
+    SCRIPTS_RECEIVED,
+    PANIC_STATE // message: "1" while the Server is panicked, "0" otherwise
 };
 
-typedef struct {
+typedef struct
+{
     AstrOsUiMessageType type;
-    char * message;
+    char *message;
 } astros_ui_message_t;
 
-enum class AstrOsWifiMessageType {
+enum class AstrOsWifiMessageType
+{
     UNKNOWN,
     SCAN_START,
     SCAN_COMPLETED,
@@ -28,12 +32,14 @@ enum class AstrOsWifiMessageType {
     DISCONNECT,
     SYNC_SCRIPTS,
     SCRIPT_COMMAND,
-    PANIC_STOP
+    PANIC_BUTTON, // a wake-up: the action waits in main.cpp's PanicSlot
+    PANIC_STATE_CHECK
 };
 
-typedef struct {
+typedef struct
+{
     AstrOsWifiMessageType type;
-    char * message;
+    char *message;
 } astros_wifi_message_t;
 
-#endif  //__ASTROS_MESSAGING_HPP
+#endif //__ASTROS_MESSAGING_HPP
