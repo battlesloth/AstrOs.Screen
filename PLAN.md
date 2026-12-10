@@ -4,11 +4,11 @@ Workflow rules: `CLAUDE.md` (Workflow section). Rationale and templates: `.docs/
 
 ## Status
 
-Active:  Release pipeline (C): T-001–T-003 done; T-004 held on purpose (Next). WiFi that recovers by itself (A) done 2026-12-08 (§ Completed projects)
-Now:     T-013 (release-pipeline guards), before the first release (Jeff, 2026-12-09: T-013 first): done on its branch, PR open
-Next:    The first release, right after T-013 (Jeff, 2026-12-09: "let's cut a release"): the `develop` → `main` merge publishes `v1.0.0-RC.1` and closes T-004, then `release/rel_1.0` cuts `v1.0.0`. Then T-012, and maybe B (UI speed)
+Active:  Release pipeline (C): T-001–T-003 done; T-004 held on purpose, closed by the first RC (Now). WiFi that recovers by itself (A) done 2026-12-08 (§ Completed projects)
+Now:     The first release (Jeff, 2026-12-09: "let's cut a release"): the `develop` → `main` PR, merged with a merge commit, publishes `v1.0.0-RC.1` and closes T-004
+Next:    `release/rel_1.0` from `main` cuts `v1.0.0`, then a PR on `develop` bumps `VERSION` to `1.1.0`. Then T-012, and maybe B (UI speed)
 Blocked: none (`develop` is pushed and protected like AstrOs.ESP's)
-Last:    2026-12-09: T-014 done (PR #10, merged as `05c25cf`). A full-screen redraw went from 234 to 69 ms and a press highlight from 17 to 2 ms; screen changes are instant. 2026-12-08: T-011 done (PR #9, merged as `c1d2e9c`), completing A. A refused press says whether WiFi is reconnecting or off, a failed request names its cause, each request shows one modal, and a failed sync keeps the buttons. Jeff accepted the bench with cases 4, 5, 15, 16, 18 and 19 not run. Before it, the same day: T-010 done (PR #8)
+Last:    2026-12-10: T-013 done (PR #11, merged as `db63e86`): the release pipeline refuses an RC after its release, a release from a mistyped branch, and a malformed `VERSION`. 2026-12-09: T-014 done (PR #10, merged as `05c25cf`). A full-screen redraw went from 234 to 69 ms and a press highlight from 17 to 2 ms; screen changes are instant. Before it, 2026-12-08: T-011 done (PR #9), completing A
 
 ## Release pipeline (C)
 
@@ -55,7 +55,7 @@ Decided by Jeff, 2026-12-07; task files still to write.
   - Today, if `xQueueSendToFront` times out after 500 ms (10 items queued behind a slow request), `onPanicStop` empties `PanicSlot` and logs `Panic button dropped`, with no modal: the operator thinks the droid stopped.
   - Jeff's ruling (T-006 reviewer's suggestion): `wifiTask` takes the slot at the top of each loop (at least every 500 ms), and a wake-up that can't be queued leaves its action in the slot instead of cancelling it. It goes out as soon as the current request finishes, ahead of the queued scripts; the last tap still wins.
   - It changes CLAUDE.md's Panic button rule.
-- [ ] **T-013**: Release-pipeline guards. Before the first `develop` → `main` merge. Task file: `.docs/tasks/T-013-release-guards.md`. Jeff chose all three:
+- [x] **T-013**: Release-pipeline guards. Before the first `develop` → `main` merge. Task file: `.docs/tasks/completed/T-013-release-guards.md`. Jeff chose all three:
   - `next_tag.py rc` refuses when `v<VERSION>` is already released, i.e. `VERSION` wasn't bumped after a cut.
   - `next_tag.py release` checks that the branch's X.Y equals `VERSION`'s, so a typo in the branch name can't publish a release.
   - `version_gen.py` validates `VERSION` (`X.Y.Z`, read as `utf-8-sig`), so a bad bump fails in PR validation, not at the next RC.
@@ -165,6 +165,11 @@ Spec: `.docs/specs/20261205-1908-panic-stop-and-clear-design.md` (approved 2026-
 
 ## Log
 
+- 2026-12-10: T-013 done (PR #11, merged as `db63e86`): release-pipeline guards, before the first RC
+  - `next_tag.py rc` exits 2 once `v<VERSION>` is released, so a forgotten `VERSION` bump fails the RC run instead of publishing another RC
+  - `next_tag.py release` exits 2 when the branch's X.Y isn't `VERSION`'s, naming the branch it expected. Only X.Y is compared, so patches on a release line still work
+  - `version_gen.py` requires `X.Y.Z` (read as `utf-8-sig`) and exits 2, which fails configure, so a bad bump fails its own PR's build. It amends T-002: an `-RC.N` suffix in `VERSION` is refused now
+  - 18 new script tests (65 in all); new QA case `local-build.md` 16
 - 2026-12-09: T-014 done (PR #10, merged as `05c25cf`): a faster screen, from a bench investigation with a temporary timing probe (not committed)
   - The vsync wait per strip off (`CONFIG_LCD_AVOID_TEAR_EFFECT_WITH_SEM`): a page change had spent 224 of its 243 ms waiting
   - `-O2`, and one 20-line LVGL draw buffer in internal RAM instead of two 100-line buffers in PSRAM, whose traffic starved the panel's refill (the image drifted sideways)

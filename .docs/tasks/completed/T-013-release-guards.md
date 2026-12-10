@@ -1,6 +1,6 @@
 # T-013: Release-pipeline guards: no RC after its release, no release from a mistyped branch, no malformed VERSION
 
-<!-- File: .docs/tasks/T-013-release-guards.md. Branch: feature/T-013-release-guards. PR title: "T-013: Release-pipeline guards". -->
+<!-- File: .docs/tasks/completed/T-013-release-guards.md. Branch: feature/T-013-release-guards. PR title: "T-013: Release-pipeline guards". -->
 
 ## Context
 
