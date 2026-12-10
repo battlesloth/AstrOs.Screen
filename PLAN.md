@@ -5,7 +5,7 @@ Workflow rules: `CLAUDE.md` (Workflow section). Rationale and templates: `.docs/
 ## Status
 
 Active:  Release pipeline (C): T-001–T-003 done; T-004 held on purpose (Next). WiFi that recovers by itself (A) done 2026-12-08 (§ Completed projects)
-Now:     T-013 (release-pipeline guards), before the first release (Jeff, 2026-12-09: T-013 first)
+Now:     T-013 (release-pipeline guards), before the first release (Jeff, 2026-12-09: T-013 first): done on its branch, PR open
 Next:    The first release, right after T-013 (Jeff, 2026-12-09: "let's cut a release"): the `develop` → `main` merge publishes `v1.0.0-RC.1` and closes T-004, then `release/rel_1.0` cuts `v1.0.0`. Then T-012, and maybe B (UI speed)
 Blocked: none (`develop` is pushed and protected like AstrOs.ESP's)
 Last:    2026-12-09: T-014 done (PR #10, merged as `05c25cf`). A full-screen redraw went from 234 to 69 ms and a press highlight from 17 to 2 ms; screen changes are instant. 2026-12-08: T-011 done (PR #9, merged as `c1d2e9c`), completing A. A refused press says whether WiFi is reconnecting or off, a failed request names its cause, each request shows one modal, and a failed sync keeps the buttons. Jeff accepted the bench with cases 4, 5, 15, 16, 18 and 19 not run. Before it, the same day: T-010 done (PR #8)
@@ -55,7 +55,7 @@ Decided by Jeff, 2026-12-07; task files still to write.
   - Today, if `xQueueSendToFront` times out after 500 ms (10 items queued behind a slow request), `onPanicStop` empties `PanicSlot` and logs `Panic button dropped`, with no modal: the operator thinks the droid stopped.
   - Jeff's ruling (T-006 reviewer's suggestion): `wifiTask` takes the slot at the top of each loop (at least every 500 ms), and a wake-up that can't be queued leaves its action in the slot instead of cancelling it. It goes out as soon as the current request finishes, ahead of the queued scripts; the last tap still wins.
   - It changes CLAUDE.md's Panic button rule.
-- [ ] **T-013**: Release-pipeline guards. Before the first `develop` → `main` merge. Jeff chose all three:
+- [ ] **T-013**: Release-pipeline guards. Before the first `develop` → `main` merge. Task file: `.docs/tasks/T-013-release-guards.md`. Jeff chose all three:
   - `next_tag.py rc` refuses when `v<VERSION>` is already released, i.e. `VERSION` wasn't bumped after a cut.
   - `next_tag.py release` checks that the branch's X.Y equals `VERSION`'s, so a typo in the branch name can't publish a release.
   - `version_gen.py` validates `VERSION` (`X.Y.Z`, read as `utf-8-sig`), so a bad bump fails in PR validation, not at the next RC.
