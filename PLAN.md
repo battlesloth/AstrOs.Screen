@@ -4,11 +4,11 @@ Workflow rules: `CLAUDE.md` (Workflow section). Rationale and templates: `.docs/
 
 ## Status
 
-Active:  T-015 (a sync over 2 KB), on `fix/T-015-large-sync` from `release/rel_1.0`. `v1.0.0` was published 2026-12-10 (RC.1, then the release)
-Now:     T-015: `v1.0.0` turns every button into `None` when the Server has more than about four pages (Jeff's bench, 2026-12-18)
-Next:    Merging T-015's PR into `release/rel_1.0` publishes `v1.0.1`. Then carry it to `develop`, with the PR that bumps `VERSION` to `1.1.0`, and close T-004. Then T-012, and maybe B (UI speed)
+Active:  none. T-015 (a sync over 2 KB) done 2026-12-18 on `fix/T-015-large-sync`, waiting for its PR. `v1.0.0` was published 2026-12-10 (RC.1, then the release)
+Now:     Jeff pushes `fix/T-015-large-sync` and merges its PR into `release/rel_1.0`, which publishes `v1.0.1`
+Next:    Carry T-015 to `develop` (a PR from `release/rel_1.0`), then the PR that bumps `VERSION` to `1.1.0`, and close T-004. Then T-012, and maybe B (UI speed)
 Blocked: none (`develop` is pushed and protected like AstrOs.ESP's)
-Last:    2026-12-10: T-013 done (PR #11, merged as `db63e86`): the release pipeline refuses an RC after its release, a release from a mistyped branch, and a malformed `VERSION`. 2026-12-09: T-014 done (PR #10, merged as `05c25cf`). A full-screen redraw went from 234 to 69 ms and a press highlight from 17 to 2 ms; screen changes are instant. Before it, 2026-12-08: T-011 done (PR #9), completing A
+Last:    2026-12-18: T-015 done: a sync loads whole up to 32 KB, and one the Screen can't read never replaces the buttons. 2026-12-10: T-013 done (PR #11, merged as `db63e86`): the release pipeline refuses an RC after its release, a release from a mistyped branch, and a malformed `VERSION`. 2026-12-09: T-014 done (PR #10, merged as `05c25cf`). A full-screen redraw went from 234 to 69 ms and a press highlight from 17 to 2 ms; screen changes are instant. Before it, 2026-12-08: T-011 done (PR #9), completing A
 
 ## Release pipeline (C)
 
@@ -60,7 +60,7 @@ Decided by Jeff, 2026-12-07; task files still to write.
   - `next_tag.py release` checks that the branch's X.Y equals `VERSION`'s, so a typo in the branch name can't publish a release.
   - `version_gen.py` validates `VERSION` (`X.Y.Z`, read as `utf-8-sig`), so a bad bump fails in PR validation, not at the next RC.
 - [x] **T-014**: A faster screen (Jeff, 2026-12-09, after a bench investigation): no vsync wait per strip, `-O2`, one LVGL draw buffer in internal RAM, instant screen switches. Task file: `.docs/tasks/completed/T-014-faster-screen.md`. It takes B's quick wins. The tearing that remains (two framebuffers would fix it) stays with B.
-- [ ] **T-015**: Load a sync of any realistic size, and never save one the Screen can't read. Task file: `.docs/tasks/T-015-large-sync.md`. From the Backlog, after it broke Jeff's sync on `v1.0.0` (2026-12-18).
+- [x] **T-015**: Load a sync of any realistic size, and never save one the Screen can't read. Task file: `.docs/tasks/completed/T-015-large-sync.md`. From the Backlog, after it broke Jeff's sync on `v1.0.0` (2026-12-18).
 
 ## Backlog (unscheduled candidates)
 
@@ -80,11 +80,10 @@ Decided by Jeff, 2026-12-07; task files still to write.
 - **A tap can send Clear on a button that still reads `panic stop`** (T-006 review): `CLICKED` reads `isPanicked` on release, so a poll that flips the state while the finger is down sends Clear. Most likely when two operators panic at once; the `Panic cleared` modal tells the operator. Project B, with the hold or cooldown: record the intent on `LV_EVENT_PRESSED`, or read a tap within about 300 ms of a flip as Stop.
 - **`CheckPanicState` reads the body whatever the status** (T-006 review): a non-200 with no Content-Length would wait out the 2 s read timeout, delaying a panic queued behind it. No Server route answers that way today. Read only on 200. Fits E.
 - **A sync the SD card can't save shows `Sync Complete`** (pre-existing; T-011 review): `uiUpdateTask` shows `Failed to save scripts` for `SCRIPTS_RECEIVED`, then the result modal that follows it overwrites the text with `Sync Complete`. Let the result modal say the save failed, or have `uiUpdateTask` drop it. Fits E.
-- **`sendToUiQueue` takes `char *`,** so every string literal passed to it warns (`-Wwrite-strings`). `const char *` would clear them. Fits E.
 - **For AstrOs.ESP, not here** (found in T-007's review): ESP's `native-purity` job uses the same include pattern as the Screen's check, so it has the same gaps (no `sdkconfig.h`, `soc/`, `hal/`, `lwip/`, `mbedtls/`; `# include` with a space). The Screen closed them in a quick fix on T-011's branch (Jeff, 2026-12-07), also counting a grep error as a failure; carry it to ESP if wanted.
 - **For AstrOs.Server, not here** (T-005 review): `/panicStop` answers 200 after the serial link drops (only a skipped serial setup gives 503), so the Screen shows `Panic stop sent` though nothing reached the droid. Jeff to carry it to AstrOs.Server's backlog.
 - **Write down the Screen↔Server HTTP contract as a spec:** `GET /api/remotecontrolsync`, `GET /api/remotecontrol?id=…`, the `x-token` header (the panic route had already drifted: § Panic Stop and Clear Panic). A design-and-pin task, coordinated with AstrOs.Server's `PLAN.md` (not on A's path: A changes no request).
-- **Script JSON parsing as a PURE lib:** a later `lib_native/` candidate. It needs cJSON on the host (the native tests themselves arrived with T-007). It would also fix `AstrosScript::LoadScript` dereferencing `cJSON_GetObjectItem(button, "name")->valuestring` (and `command`) unchecked (T-011 review): a 2xx sync with valid JSON missing a field would crash, and again at every boot from `scripts.json`. Truncated JSON fails to parse and is handled.
+- **Script JSON parsing as a PURE lib:** a later `lib_native/` candidate. It needs cJSON on the host (the native tests themselves arrived with T-007). It would also fix `AstrosScript::LoadScript` dereferencing `cJSON_GetObjectItem(button, "name")->valuestring` (and `command`) unchecked (T-011 review): a `scripts.json` with valid JSON missing a field would crash at every boot. Since T-015 a sync like that is refused (`IsReadable`), so only a file saved before it could. Truncated JSON fails to parse and is handled.
 - **A VS Code dev container** on the same `espressif/idf:v5.2.2` image (design: deferred, not rejected).
 - **A browser flasher** (ESP Web Tools on GitHub Pages, as in AstrOs.ESP's CI design, Phase 4).
 - **CMake project name `main`:** it names `build/main.bin` and the app descriptor's `project_name`. D may want a real name.
@@ -165,6 +164,13 @@ Spec: `.docs/specs/20261205-1908-panic-stop-and-clear-design.md` (approved 2026-
 
 ## Log
 
+- 2026-12-18: T-015 done (`fix/T-015-large-sync`, from `release/rel_1.0`): a sync over 2 KB no longer turns every button into `None`
+  - Found on Jeff's bench: `v1.0.0` kept 2,048 bytes of a 4,232-byte sync, saved the cut-off JSON over `scripts.json`, and said `Sync Complete`
+  - `lib_native/AstrOsResponseBody` collects the body up to 32 KB, in PSRAM, and keeps nothing past that. `syncOutcome` and two new texts name an unusable body. 10 native tests (87 in all)
+  - `AstrosScript::IsReadable` checks the JSON before it's saved: pages of exactly nine buttons, each with a name and a command
+  - From the commit's security review: button names no longer copied onto `uiUpdateTask`'s stack, and `CJSON_NESTING_LIMIT` is 16
+  - The sync log prints sizes, not the JSON. A chunked reply is accepted
+  - Bench (`1.0.0-dev.159`): `server-connection.md` case 20 passed, ten pages, kept after a power cycle. Case 21 (the new error modals) skipped by Jeff
 - 2026-12-10: T-013 done (PR #11, merged as `db63e86`): release-pipeline guards, before the first RC
   - `next_tag.py rc` exits 2 once `v<VERSION>` is released, so a forgotten `VERSION` bump fails the RC run instead of publishing another RC
   - `next_tag.py release` exits 2 when the branch's X.Y isn't `VERSION`'s, naming the branch it expected. Only X.Y is compared, so patches on a release line still work

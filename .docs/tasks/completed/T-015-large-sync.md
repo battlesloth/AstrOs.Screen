@@ -1,6 +1,6 @@
 # T-015: Load a sync of any realistic size, and never save one the Screen can't read
 
-<!-- File: .docs/tasks/T-015-large-sync.md. Branch: fix/T-015-large-sync, from release/rel_1.0. PR title: "T-015: Load a sync of any realistic size". -->
+<!-- File: .docs/tasks/completed/T-015-large-sync.md. Branch: fix/T-015-large-sync, from release/rel_1.0. PR title: "T-015: Load a sync of any realistic size". -->
 
 ## Context
 
@@ -40,11 +40,11 @@ Native tests first, seen failing, then the code.
 
 ## Acceptance criteria
 
-- [ ] `scripts/native-tests.sh` and `scripts/check-native-purity.sh` pass, each new test seen failing first.
-- [ ] `./idf.sh build` passes with no new warning, and `scripts/check-format.sh` is clean.
-- [ ] Bench: a sync of Jeff's real config (five or more pages) fills every page's buttons, and they survive a reboot.
-- [ ] Bench: an unreadable 200 shows its message and keeps the buttons.
-- [ ] Docs updated.
+- [x] `scripts/native-tests.sh` and `scripts/check-native-purity.sh` pass, each new test seen failing first.
+- [x] `./idf.sh build` passes with no new warning, and `scripts/check-format.sh` is clean.
+- [x] Bench: a sync of Jeff's real config (five or more pages) fills every page's buttons, and they survive a reboot.
+- [ ] Bench: an unreadable 200 shows its message and keeps the buttons. **Not run:** Jeff skipped case 21 (2026-12-18). The native tests and the host check cover the decisions; the modals haven't been seen on the Screen.
+- [x] Docs updated.
 
 ## Out of scope
 
@@ -70,4 +70,8 @@ Native tests first, seen failing, then the code.
   - deeply nested JSON overflowed the parsing task's stack: `CJSON_NESTING_LIMIT` is 16, not 1000 (root `CMakeLists.txt`);
   - thousands of tiny pages used far more memory than their size: `IsReadable` requires nine buttons a page, as the contract says. Four host checks, seen failing first.
 - [x] Docs: `server-connection.md` cases 20 and 21, both lib READMEs, `CLAUDE.md`.
-- [ ] Bench: cases 20 and 21.
+- [x] Bench, 2026-12-18, `1.0.0-dev.159` (app-flash, settings kept), Jeff's Server:
+  - Before the sync, the file `v1.0.0` had cut off loaded as 2,048 bytes and gave the default page.
+  - Case 20: `Sync request ended: ESP_OK, status 200, 4232 bytes`, saved whole, ten pages. The log shows the names of all ten as Jeff paged through. No error and no `Stack HWM` warning.
+  - The names survived a power cycle (Jeff; not in the log, since USB was unplugged).
+  - Not run: a button press on a later page during the capture, and case 21 (skipped by Jeff).
