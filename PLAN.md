@@ -4,9 +4,9 @@ Workflow rules: `CLAUDE.md` (Workflow section). Rationale and templates: `.docs/
 
 ## Status
 
-Active:  Release pipeline (C): T-001–T-003 done; T-004 held on purpose, closed by the first RC (Now). WiFi that recovers by itself (A) done 2026-12-08 (§ Completed projects)
-Now:     The first release (Jeff, 2026-12-09: "let's cut a release"): the `develop` → `main` PR, merged with a merge commit, publishes `v1.0.0-RC.1` and closes T-004
-Next:    `release/rel_1.0` from `main` cuts `v1.0.0`, then a PR on `develop` bumps `VERSION` to `1.1.0`. Then T-012, and maybe B (UI speed)
+Active:  T-015 (a sync over 2 KB), on `fix/T-015-large-sync` from `release/rel_1.0`. `v1.0.0` was published 2026-12-10 (RC.1, then the release)
+Now:     T-015: `v1.0.0` turns every button into `None` when the Server has more than about four pages (Jeff's bench, 2026-12-18)
+Next:    Merging T-015's PR into `release/rel_1.0` publishes `v1.0.1`. Then carry it to `develop`, with the PR that bumps `VERSION` to `1.1.0`, and close T-004. Then T-012, and maybe B (UI speed)
 Blocked: none (`develop` is pushed and protected like AstrOs.ESP's)
 Last:    2026-12-10: T-013 done (PR #11, merged as `db63e86`): the release pipeline refuses an RC after its release, a release from a mistyped branch, and a malformed `VERSION`. 2026-12-09: T-014 done (PR #10, merged as `05c25cf`). A full-screen redraw went from 234 to 69 ms and a press highlight from 17 to 2 ms; screen changes are instant. Before it, 2026-12-08: T-011 done (PR #9), completing A
 
@@ -60,6 +60,7 @@ Decided by Jeff, 2026-12-07; task files still to write.
   - `next_tag.py release` checks that the branch's X.Y equals `VERSION`'s, so a typo in the branch name can't publish a release.
   - `version_gen.py` validates `VERSION` (`X.Y.Z`, read as `utf-8-sig`), so a bad bump fails in PR validation, not at the next RC.
 - [x] **T-014**: A faster screen (Jeff, 2026-12-09, after a bench investigation): no vsync wait per strip, `-O2`, one LVGL draw buffer in internal RAM, instant screen switches. Task file: `.docs/tasks/completed/T-014-faster-screen.md`. It takes B's quick wins. The tearing that remains (two framebuffers would fix it) stays with B.
+- [ ] **T-015**: Load a sync of any realistic size, and never save one the Screen can't read. Task file: `.docs/tasks/T-015-large-sync.md`. From the Backlog, after it broke Jeff's sync on `v1.0.0` (2026-12-18).
 
 ## Backlog (unscheduled candidates)
 
@@ -74,7 +75,6 @@ Decided by Jeff, 2026-12-07; task files still to write.
 - **A Connect press with no network picked shows nothing** (a T-010 ruling): it's logged and ignored, with no modal, as before T-009. A modal needs wording in T-011's style.
 - **Non-ASCII WiFi credentials don't survive a reboot** (pre-existing, seen in T-010's review): `nvsLoadServiceConfig`'s `cleanString` drops every non-printable byte, UTF-8 included, so a network whose name or password has one joins from a Connect press but not after a reboot. Separately, `nvsLoadServiceConfig` writes `"error"` into `ssid` when the *password* read fails (`nvs_manager.c`). Fits E.
 - **A late scan done can complete the next scan** (Copilot on T-009's PR #7, declined there): nothing correlates a `SCAN_DONE` with its scan. If a scan's done goes missing for 15 s and the guard's `esp_wifi_scan_stop()` doesn't produce one before a new scan starts, the old done completes the new scan: one stale or empty list, then the new scan's own done is dropped. ESP-IDF gives no id for a non-blocking scan. A drain flag (drop the next done after a guard stop) needs a time bound, or a done that never comes would starve every later scan. The race needs a probe build to produce. Fits E, or with the carry-out lib above.
-- **A sync over 2 KB is cut off (E):** `MAX_HTTP_OUTPUT_BUFFER` is 2048 in `astros_http_client.cpp`. A longer response is truncated and saved to the SD card, and the Screen still says "Sync Complete". It may account for some "sync doesn't work" reports.
 - **API key logged in full:** three INFO lines in `main/httpclient/astros_http_client.cpp`, two in `SetApiKey` and one at the start of `SendSyncRequest`. Fits E (left out of A by design).
 - **Every response's modal covers Panic Stop** (T-005 review): `Script sent` and the others fill the screen (800×480), so stopping right after a script press takes two taps. Project B, designed with the hold or cooldown (Jeff, 2026-12-06): the full-screen modal also catches a stray tap after Panic Stop turns into Clear Panic.
 - **A tap can send Clear on a button that still reads `panic stop`** (T-006 review): `CLICKED` reads `isPanicked` on release, so a poll that flips the state while the finger is down sends Clear. Most likely when two operators panic at once; the `Panic cleared` modal tells the operator. Project B, with the hold or cooldown: record the intent on `LV_EVENT_PRESSED`, or read a tap within about 300 ms of a flip as Stop.
