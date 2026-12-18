@@ -22,6 +22,9 @@ public:
     ~AstrosScript();
     void DefaultScript();
     void LoadScript(std::string blob);
+    // True when blob is sync JSON that LoadScript can load: pages of nine buttons, each with a name and a
+    // command.
+    static bool IsReadable(const std::string &blob);
     void IncrementPage();
     void DecrementPage();
     int GetPageCount();

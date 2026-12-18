@@ -142,10 +142,31 @@ std::string resultMessage(RequestKind kind, RequestOutcome outcome, int status, 
         return stateAfter == WifiLinkState::Connected ? serverMessage(kind, noReply, ip)
                                                       : wifiDroppedMessage(kind, noReply);
     }
+    case RequestOutcome::TooLarge:
+        return kind == RequestKind::Sync ? "Sync failed: too many button pages for the Screen" : fallbackText(kind);
+    case RequestOutcome::Unreadable:
+        return kind == RequestKind::Sync ? "Sync failed: couldn't read the Server's reply" : fallbackText(kind);
     case RequestOutcome::OtherError:
         break;
     }
     return fallbackText(kind);
+}
+
+RequestOutcome syncOutcome(RequestOutcome outcome, int status, const SyncBodyState &body)
+{
+    if (outcome != RequestOutcome::Sent || !is2xx(status))
+    {
+        return outcome;
+    }
+    if (body.tooLarge)
+    {
+        return RequestOutcome::TooLarge;
+    }
+    if (body.cutOff)
+    {
+        return RequestOutcome::NoReply;
+    }
+    return body.readable ? RequestOutcome::Sent : RequestOutcome::Unreadable;
 }
 
 bool shouldSaveSync(RequestOutcome outcome, int status)

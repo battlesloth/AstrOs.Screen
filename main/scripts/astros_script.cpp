@@ -16,7 +16,7 @@ void AstrosScript::LoadScript(std::string blob)
 {
     this->scripts.clear();
 
-    ESP_LOGI("AstrosScript", "Loading script: %s", blob.c_str());
+    ESP_LOGI("AstrosScript", "Loading script: %zu bytes", blob.length());
 
     cJSON *root = cJSON_Parse(blob.c_str());
 
@@ -59,6 +59,33 @@ void AstrosScript::LoadScript(std::string blob)
     }
 
     this->page = 0;
+}
+
+bool AstrosScript::IsReadable(const std::string &blob)
+{
+    cJSON *root = cJSON_Parse(blob.c_str());
+
+    const cJSON *pages = cJSON_GetObjectItem(root, "pages");
+    const cJSON *page = NULL;
+    const cJSON *button = NULL;
+
+    bool readable = cJSON_IsArray(pages);
+
+    cJSON_ArrayForEach(page, pages)
+    {
+        // Nine exactly, as the Server sends: a body of tiny pages would take far more memory than its size.
+        readable = readable && cJSON_IsArray(page) && cJSON_GetArraySize(page) == 9;
+
+        cJSON_ArrayForEach(button, page)
+        {
+            readable = readable && cJSON_IsString(cJSON_GetObjectItem(button, "name")) &&
+                       cJSON_IsString(cJSON_GetObjectItem(button, "command"));
+        }
+    }
+
+    cJSON_Delete(root);
+
+    return readable;
 }
 
 void AstrosScript::IncrementPage()
