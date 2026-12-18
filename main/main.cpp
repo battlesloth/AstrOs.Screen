@@ -573,13 +573,7 @@ void setButtonNameFromString(lv_obj_t *btnLabel, std::string name)
 {
     if (pdTRUE == xSemaphoreTake(xGuiSemaphore, portMAX_DELAY))
     {
-        // lvgl calls free on the value passed so we need to copy it
-        auto len = strlen(name.c_str());
-        char val[len + 1];
-        memcpy(val, name.c_str(), len);
-        val[len] = '\0';
-
-        lv_label_set_text(btnLabel, val);
+        lv_label_set_text(btnLabel, name.c_str()); // LVGL copies it
         xSemaphoreGive(xGuiSemaphore);
     }
 }

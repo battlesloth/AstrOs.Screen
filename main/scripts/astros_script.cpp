@@ -73,7 +73,8 @@ bool AstrosScript::IsReadable(const std::string &blob)
 
     cJSON_ArrayForEach(page, pages)
     {
-        readable = readable && cJSON_IsArray(page);
+        // Nine exactly, as the Server sends: a body of tiny pages would take far more memory than its size.
+        readable = readable && cJSON_IsArray(page) && cJSON_GetArraySize(page) == 9;
 
         cJSON_ArrayForEach(button, page)
         {
