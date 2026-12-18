@@ -4,8 +4,9 @@ Covers the Screen's WiFi and its requests to the Server: joining, retrying after
 - The WiFi controller task retries forever and owns the status (T-009).
 - A new password that's refused twice stops with red and a message; the `wifiProven` key remembers whether the saved password has ever worked, so boot follows the same rule (T-010).
 - A press refused for WiFi says whether it's reconnecting or off. A failed request names its cause: the Server's IP, no answer, the API key, a status, or WiFi dropping. Each request shows one modal, and a failed sync keeps the buttons (T-011).
+- A sync loads whole up to 32 KB, and a reply the Screen can't read is never saved (T-015).
 
-The decisions themselves (waits, the 30 s abandon, guards, scans during attempts, stale timers) are pinned by T-008's native tests (`scripts/native-tests.sh`, suite `WifiReconnect`). This plan covers the wiring on the Screen. Run it after any change to `main/wifi_controller/`, `lib_native/AstrOsWifiReconnect/`, the `WIFI_*` cases in `uiUpdateTask`, or what reads `LinkState()`. Run cases 4, 5 and 14–19 after any change to `lib_native/AstrOsRequestMessages/` (pinned by suite `RequestMessages`), `main/httpclient/`, or the refusals in `main.cpp` (`refuseUnlessConnected`, at the press and in `wifiTask`). Run cases 9–13 after any change to `wifiProven` (`main/storage/`), the credentials payload (`lib_native/AstrOsWifiCredentials/`, pinned by suite `WifiCredentials`), `onWifiConnect`, `wifiTask`'s `CONNECT` case, or the boot path.
+The decisions themselves (waits, the 30 s abandon, guards, scans during attempts, stale timers) are pinned by T-008's native tests (`scripts/native-tests.sh`, suite `WifiReconnect`). This plan covers the wiring on the Screen. Run it after any change to `main/wifi_controller/`, `lib_native/AstrOsWifiReconnect/`, the `WIFI_*` cases in `uiUpdateTask`, or what reads `LinkState()`. Run cases 4, 5 and 14–21 after any change to `lib_native/AstrOsRequestMessages/` (pinned by suite `RequestMessages`), `lib_native/AstrOsResponseBody/` (suite `ResponseBody`), `main/httpclient/`, `main/scripts/`, or the refusals in `main.cpp` (`refuseUnlessConnected`, at the press and in `wifiTask`). Run cases 9–13 after any change to `wifiProven` (`main/storage/`), the credentials payload (`lib_native/AstrOsWifiCredentials/`, pinned by suite `WifiCredentials`), `onWifiConnect`, `wifiTask`'s `CONNECT` case, or the boot path.
 
 ## Preconditions
 
@@ -16,7 +17,7 @@ The decisions themselves (waits, the 30 s abandon, guards, scans during attempts
 - Joining the hotspot replaces the saved WiFi. **Afterwards, re-enter the usual network** in Settings and press Connect.
 - Colors: green (143, 206, 0) connected; amber (255, 192, 0) connecting or retrying; red (184, 28, 28) off. The same color shows on the main screen's WiFi button and the settings screen's Connect button.
 - Log lines quoted below are from the controller (`AstrOs Wifi Controller`) unless they say otherwise.
-- **For cases 14–19:** Settings' "Using WiFi Router" and Server IP, to point the Screen elsewhere, and the API key field. Restore all three afterwards. Every modal logs `Received UI message: 8` (`AstrOs Screen`), which is how case 17 counts them.
+- **For cases 14–21:** Settings' "Using WiFi Router" and Server IP, to point the Screen elsewhere, and the API key field. Restore all three afterwards. Every modal logs `Received UI message: 8` (`AstrOs Screen`), which is how case 17 counts them.
 
 ## Test cases
 
@@ -168,7 +169,7 @@ Stop the listener and restart socat.
 
 **Expected:**
 - Step 2: `The Server refused the API key (401). Check it on the Server's Utility page`.
-- Step 3: `Sync failed: the Server refused the API key (401). Check it on the Server's Utility page`. The log has `Sync request ended: ESP_OK, status 401`, and no `Received data:` and no `Received UI message: 10`. The buttons keep their names.
+- Step 3: `Sync failed: the Server refused the API key (401). Check it on the Server's Utility page`. The log has `Sync request ended: ESP_OK, status 401`, and no `Received UI message: 10`. The buttons keep their names.
 - Step 4: after the reboot, the buttons still have their names: `scripts.json` wasn't overwritten. (Before T-011 the 401's body, "Unauthorized", was saved and every button read "None".)
 
 Restore the key, and Sync once to confirm it works again (`Sync Complete`).
@@ -215,8 +216,50 @@ ESP-IDF returns success when a body stops short of its `Content-Length` (a timeo
 3. Tap RESET.
 
 **Expected:**
-- About 10 s after the press (the sync's timeout), `Sync failed: the Server at <ip> didn't answer`. The log has `Sync body cut off before its Content-Length (1000)` and `Sync request ended: ESP_OK, status 200`, and no `Received data:` and no `Received UI message: 10`.
+- About 10 s after the press (the sync's timeout), `Sync failed: the Server at <ip> didn't answer`. The log has `Sync body cut off before its Content-Length (1000)` and `Sync request ended: ESP_OK, status 200`, and no `Received UI message: 10`.
 - The buttons keep their names, and still do after the reboot. (Without the check: `Sync Complete`, and every button reads "None".)
+- The panic-state polls fail quietly meanwhile (`Panic state check failed: unreadable response`).
+
+Stop the server, restart socat, and Sync once (`Sync Complete`).
+
+### 20. A sync over 2 KB
+`v1.0.0` kept 2,048 bytes of a sync, about four pages. A longer one was saved cut off, every button read "None", and the modal still said `Sync Complete` (T-015).
+1. On the Server's Remote Control page, have at least five pages, with a named button on the last one.
+2. Green. Press Sync in Settings.
+3. On the main screen, go through every page, then press a button on the last one.
+4. Tap RESET.
+
+**Expected:**
+- Step 2: `Sync Complete`. The log has `Sync request ended: ESP_OK, status 200, N bytes` with N over 2048, `Successfully saved /sdcard/scripts.json (N bytes)` with the same N, and `Setting button names: Page P` with the Server's page count. No `No scripts found`, and no `Stack HWM` warning.
+- Step 3: every page shows the Server's names, and the button runs its script.
+- Step 4: `Scripts file found: N bytes`, and the buttons still have their names.
+
+### 21. A reply the Screen can't use
+1. On the laptop, stop socat, then run a server whose every answer is a complete 200 that isn't a usable sync:
+   ```bash
+   cat > /tmp/badsync.py <<'PY'
+   import sys
+   from http.server import BaseHTTPRequestHandler, HTTPServer
+   BODY = {'unreadable': b'{"pages":[[{"name":"No command"}]]}',
+           'large': b'{"pages":[]}'.ljust(40000)}[sys.argv[1]]
+   class Handler(BaseHTTPRequestHandler):
+       def do_GET(self):
+           self.send_response(200)
+           self.send_header('Content-Length', str(len(BODY)))
+           self.end_headers()
+           self.wfile.write(BODY)
+   HTTPServer(('', 80), Handler).serve_forever()
+   PY
+   sudo python3 /tmp/badsync.py unreadable
+   ```
+2. Green, with buttons from a real sync. Router mode, Server IP the laptop's. Press Sync in Settings.
+3. Restart the server with `large` instead of `unreadable`, and press Sync again.
+4. Tap RESET.
+
+**Expected:**
+- Step 2: `Sync failed: couldn't read the Server's reply`. The log has `Sync body isn't the script JSON`.
+- Step 3: `Sync failed: too many button pages for the Screen`. The log has `Sync body over the limit (32768 bytes)`.
+- Neither logs `Received UI message: 10`. The buttons keep their names, and still do after the reboot.
 - The panic-state polls fail quietly meanwhile (`Panic state check failed: unreadable response`).
 
 Stop the server, restart socat, and Sync once (`Sync Complete`).
@@ -230,5 +273,5 @@ Stop the server, restart socat, and Sync once (`Sync Complete`).
 - **Got IP outside an attempt:** `Got IP outside an attempt: ignored` (a warning) should never appear. ESP-IDF joins only when the controller asks: it never rejoins by itself, and `esp_wifi_connect()` while joined returns `ESP_OK` and does nothing (T-009's bench probe). If it does appear, an item was lost from the controller's queue. The Screen stays amber while joined until the next attempt's 30 s limit drops the link and it rejoins: up to about a minute. Record it with the lines before it.
 - **A timer that fires after a join, a scan or a stop:** each join, and each attempt a wrong password ends (case 10), leaves its attempt's 30 s limit running, and a scan while connected leaves its 15 s guard running. A `Timer N fired` with nothing after it, 30 s after `Joining` or 15 s after `Scanning`, is one of those, ignored as stale. Expected, not a fault.
 - **A request that fails some other way** (not a connect failure or a missing reply) shows its old text (`Failed to send script command`, `Failed to send sync request`, `Failed to send panic stop command` or `Failed to send clear panic command`), and the log names the error: `HTTP request failed: <name>`. Record the name if it appears.
-- **A failed sync with a body** (a 500's error page, a 401's "Unauthorized") never reaches `scripts.json`: only a complete 2xx body is saved (cases 16 and 19).
+- **A failed sync with a body** (a 500's error page, a 401's "Unauthorized") never reaches `scripts.json`: only a complete, readable 2xx body is saved (cases 16, 19 and 21).
 - **Timer or queue failures:** `Timer start failed`, `Timer stop failed` or `Controller queue full` should never appear. If one does, the controller may stall until the next press; record the lines around it.

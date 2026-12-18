@@ -151,6 +151,53 @@ TEST(RequestMessages, SyncSavesOnlyOn2xx)
     EXPECT_FALSE(shouldSaveSync(RequestOutcome::OtherError, 200));
 }
 
+// T-015: a 200 whose body the Screen can't use. The status and WiFi's state after it don't change the text.
+TEST(RequestMessages, SyncBodyUnusable)
+{
+    for (WifiLinkState after : {WifiLinkState::Connected, WifiLinkState::Connecting, WifiLinkState::Off})
+    {
+        EXPECT_EQ(result(RequestKind::Sync, RequestOutcome::TooLarge, 200, after),
+                  "Sync failed: too many button pages for the Screen");
+        EXPECT_EQ(result(RequestKind::Sync, RequestOutcome::Unreadable, 200, after),
+                  "Sync failed: couldn't read the Server's reply");
+    }
+    EXPECT_FALSE(shouldSaveSync(RequestOutcome::TooLarge, 200));
+    EXPECT_FALSE(shouldSaveSync(RequestOutcome::Unreadable, 200));
+}
+
+TEST(RequestMessages, SyncOutcomeJudgesA2xxByItsBody)
+{
+    const SyncBodyState good = {.tooLarge = false, .cutOff = false, .readable = true};
+    const SyncBodyState unreadable = {.tooLarge = false, .cutOff = false, .readable = false};
+    const SyncBodyState cutOff = {.tooLarge = false, .cutOff = true, .readable = false};
+    const SyncBodyState tooLarge = {.tooLarge = true, .cutOff = false, .readable = false};
+    const SyncBodyState tooLargeAndCutOff = {.tooLarge = true, .cutOff = true, .readable = false};
+
+    EXPECT_EQ(syncOutcome(RequestOutcome::Sent, 200, good), RequestOutcome::Sent);
+    EXPECT_EQ(syncOutcome(RequestOutcome::Sent, 200, unreadable), RequestOutcome::Unreadable);
+    EXPECT_EQ(syncOutcome(RequestOutcome::Sent, 200, cutOff), RequestOutcome::NoReply);
+    EXPECT_EQ(syncOutcome(RequestOutcome::Sent, 200, tooLarge), RequestOutcome::TooLarge);
+    // Another try wouldn't help, so the size is the cause to name.
+    EXPECT_EQ(syncOutcome(RequestOutcome::Sent, 200, tooLargeAndCutOff), RequestOutcome::TooLarge);
+}
+
+// JSON that happens to parse isn't a whole body: the length check still counts.
+TEST(RequestMessages, SyncOutcomeCutOffBeatsReadable)
+{
+    const SyncBodyState body = {.tooLarge = false, .cutOff = true, .readable = true};
+    EXPECT_EQ(syncOutcome(RequestOutcome::Sent, 200, body), RequestOutcome::NoReply);
+}
+
+TEST(RequestMessages, SyncOutcomeKeepsOtherFailures)
+{
+    const SyncBodyState body = {.tooLarge = false, .cutOff = true, .readable = false};
+    EXPECT_EQ(syncOutcome(RequestOutcome::Sent, 401, body), RequestOutcome::Sent);
+    EXPECT_EQ(syncOutcome(RequestOutcome::Sent, 500, body), RequestOutcome::Sent);
+    EXPECT_EQ(syncOutcome(RequestOutcome::CouldNotConnect, 0, body), RequestOutcome::CouldNotConnect);
+    EXPECT_EQ(syncOutcome(RequestOutcome::NoReply, 200, body), RequestOutcome::NoReply);
+    EXPECT_EQ(syncOutcome(RequestOutcome::OtherError, 200, body), RequestOutcome::OtherError);
+}
+
 // The strings as astros_http_client.cpp had them before the move (T-005, T-006).
 TEST(RequestMessages, PanicFailureMessageUnchanged)
 {

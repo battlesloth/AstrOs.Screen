@@ -148,7 +148,7 @@ void app_main()
     if (storageManager.fileExists("scripts.json"))
     {
         auto scriptBlob = storageManager.readFile("scripts.json");
-        ESP_LOGI(TAG, "Scripts file found: %s", scriptBlob.c_str());
+        ESP_LOGI(TAG, "Scripts file found: %zu bytes", scriptBlob.length());
         script.LoadScript(scriptBlob);
     }
     else

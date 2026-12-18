@@ -59,3 +59,11 @@ Native tests first, seen failing, then the code.
 - `scripts/native-tests.sh`: all pass, including suite `ResponseBody` and the new `RequestMessages` tests. `scripts/check-native-purity.sh` passes.
 - `./idf.sh build` passes. `scripts/check-format.sh origin/release/rel_1.0 HEAD` is clean.
 - Bench, on the flashed build: `.docs/qa/server-connection.md` cases 20 (a sync over 2 KB) and 21 (a reply the Screen can't read), and no `Wifi Task Stack HWM` or `UI Update Task Stack HWM` warning during either.
+
+## Implementation checklist
+
+- [x] Tests first: 10 new (6 in suite `ResponseBody`, 4 in `RequestMessages`), run against stubs with `v1.0.0`'s behavior (keep what fits, report `Sent`), so they failed on the bug itself.
+- [x] `ResponseBody`, `syncOutcome` and the two texts. Green: 87 native tests; purity OK.
+- [x] `AstrosScript::IsReadable`, `SendSyncRequest`, `httpSyncHandler`, the log lines. `IsReadable` and `LoadScript` checked on the host against ESP-IDF's cJSON with a throwaway harness (ASan and UBSan): six pages (2,669 bytes) load, and the same body cut at 2,048 is refused, as are nine other cases.
+- [x] Docs: `server-connection.md` cases 20 and 21, both lib READMEs, `CLAUDE.md`.
+- [ ] Bench: cases 20 and 21.
