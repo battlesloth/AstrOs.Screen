@@ -1,13 +1,15 @@
 #include "astros_http_client.hpp"
 #include <esp_log.h>
-#include <sys/param.h>
 #include "../messaging/astros_messaging.hpp"
 #include "cJSON.h"
 #include <esp_netif.h>
 #include "../wifi_controller/wifi_controller.hpp"
+#include "../scripts/astros_script.hpp"
+#include <response_body.hpp>
 
 #define MAX_HTTP_RECV_BUFFER 512
-#define MAX_HTTP_OUTPUT_BUFFER 2048
+// About 65 pages of buttons. Over CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL, so ResponseBody's one allocation is in PSRAM.
+#define SYNC_MAX_BODY (32 * 1024)
 #define PANIC_STATE_MAX_BODY 64
 #define PANIC_STATE_TIMEOUT_MS 2000
 
@@ -15,7 +17,7 @@ static const char *TAG = "AstrOsHttpClient";
 
 esp_err_t httpSyncHandler(esp_http_client_event_t *evt);
 esp_err_t httpLogHandler(esp_http_client_event_t *evt);
-void sendToUiQueue(AstrOsUiMessageType type, char *message);
+void sendToUiQueue(AstrOsUiMessageType type, const char *message);
 static RequestOutcome classifyHttpError(esp_err_t err);
 static void postResult(RequestKind kind, RequestOutcome outcome, int status, const std::string &destination);
 
@@ -59,7 +61,7 @@ void AstrOsHttpClient::SendSyncRequest()
     // Debug API key at the start of the function
     ESP_LOGI(TAG, "SendSyncRequest start - API key: '%s' (length: %d)", this->apiKey.c_str(), this->apiKey.length());
 
-    char response_buffer[MAX_HTTP_OUTPUT_BUFFER + 1] = {0};
+    ResponseBody body(SYNC_MAX_BODY);
 
     // Outlives esp_http_client_init, which copies it; a temporary's c_str() would dangle.
     std::string destination = getDestination();
@@ -70,7 +72,7 @@ void AstrOsHttpClient::SendSyncRequest()
         .timeout_ms = 10 * 1000,
         .disable_auto_redirect = true,
         .event_handler = httpSyncHandler,
-        .user_data = response_buffer,
+        .user_data = &body,
     };
 
     esp_http_client_handle_t client = esp_http_client_init(&config);
@@ -86,26 +88,36 @@ void AstrOsHttpClient::SendSyncRequest()
 
     esp_err_t err = esp_http_client_perform(client);
     int status = esp_http_client_get_status_code(client);
-    // perform() returns ESP_OK when a body stops short of its Content-Length (a timeout or a close mid-body). A 2xx cut
-    // off like that is a sync that didn't finish answering, so it isn't saved. A body with no declared length can't be
-    // checked.
+    // perform() returns ESP_OK when a body stops short of its Content-Length (a timeout or a close mid-body). A body
+    // with no declared length has only IsReadable to catch that.
     int64_t contentLength = esp_http_client_get_content_length(client);
-    bool cutOff = err == ESP_OK && status >= 200 && status <= 299 && contentLength >= 0 &&
-                  !esp_http_client_is_complete_data_received(client);
+    SyncBodyState state = {
+        .tooLarge = body.tooLarge(),
+        .cutOff = contentLength >= 0 && !esp_http_client_is_complete_data_received(client),
+        .readable = AstrosScript::IsReadable(body.text()),
+    };
     esp_http_client_cleanup(client);
 
-    RequestOutcome outcome = cutOff ? RequestOutcome::NoReply : classifyHttpError(err);
-    if (cutOff)
+    ESP_LOGI(TAG, "Sync request ended: %s, status %d, %zu bytes", esp_err_to_name(err), status, body.text().length());
+
+    RequestOutcome outcome = syncOutcome(classifyHttpError(err), status, state);
+    if (outcome == RequestOutcome::TooLarge)
+    {
+        ESP_LOGW(TAG, "Sync body over the limit (%d bytes)", SYNC_MAX_BODY);
+    }
+    else if (outcome == RequestOutcome::Unreadable)
+    {
+        ESP_LOGW(TAG, "Sync body isn't the script JSON");
+    }
+    else if (outcome == RequestOutcome::NoReply && err == ESP_OK)
     {
         ESP_LOGW(TAG, "Sync body cut off before its Content-Length (%lld)", contentLength);
     }
-    ESP_LOGI(TAG, "Sync request ended: %s, status %d", esp_err_to_name(err), status);
 
-    // A failed sync (a 401's "Unauthorized", a 500) leaves scripts.json and the buttons as they were.
-    if (shouldSaveSync(outcome, status) && strnlen(response_buffer, MAX_HTTP_OUTPUT_BUFFER) > 0)
+    // A failed sync (a 401's "Unauthorized", a 500, an unusable body) leaves scripts.json and the buttons as they were.
+    if (shouldSaveSync(outcome, status))
     {
-        ESP_LOGI(TAG, "Received data: %s", response_buffer);
-        sendToUiQueue(AstrOsUiMessageType::SCRIPTS_RECEIVED, response_buffer);
+        sendToUiQueue(AstrOsUiMessageType::SCRIPTS_RECEIVED, body.text().c_str());
     }
 
     postResult(RequestKind::Sync, outcome, status, destination);
@@ -302,7 +314,7 @@ bool parsePanicState(const char *body, int len, bool *inPanicStop)
 // ========================= HTTP Event Handlers =========================
 // =======================================================================
 
-void sendToUiQueue(AstrOsUiMessageType type, char *message)
+void sendToUiQueue(AstrOsUiMessageType type, const char *message)
 {
     astros_ui_message_t msg;
     msg.type = type;
@@ -327,44 +339,16 @@ void sendToUiQueue(AstrOsUiMessageType type, char *message)
     }
 }
 
-// Copies the sync's body into user_data (SendSyncRequest's zeroed buffer of MAX_HTTP_OUTPUT_BUFFER + 1 bytes). Posts
+// Collects the sync's body in user_data, SendSyncRequest's ResponseBody (a chunked body arrives decoded). Posts
 // nothing: SendSyncRequest decides after the request.
 esp_err_t httpSyncHandler(esp_http_client_event_t *evt)
 {
-    static int output_len; // bytes copied so far
-    switch (evt->event_id)
+    if (evt->event_id == HTTP_EVENT_ON_DATA)
     {
-    case HTTP_EVENT_ON_DATA:
-    {
-        ESP_LOGD(TAG, "HTTP_EVENT_ON_DATA, len=%d", evt->data_len);
-        if (output_len == 0)
-        {
-            memset(evt->user_data, 0, MAX_HTTP_OUTPUT_BUFFER);
-        }
-        // A chunked body isn't copied, as before T-011.
-        if (!esp_http_client_is_chunked_response(evt->client))
-        {
-            int copy_len = MIN(evt->data_len, (MAX_HTTP_OUTPUT_BUFFER - output_len));
-            if (copy_len)
-            {
-                memcpy((char *)evt->user_data + output_len, evt->data, copy_len);
-            }
-            output_len += copy_len;
-        }
-        break;
+        static_cast<ResponseBody *>(evt->user_data)->append(static_cast<const char *>(evt->data), evt->data_len);
+        return ESP_OK;
     }
-    case HTTP_EVENT_ON_FINISH:
-        ESP_LOGD(TAG, "HTTP_EVENT_ON_FINISH");
-        output_len = 0;
-        break;
-    case HTTP_EVENT_DISCONNECTED:
-        httpLogHandler(evt);
-        output_len = 0;
-        break;
-    default:
-        break;
-    }
-    return ESP_OK;
+    return httpLogHandler(evt);
 }
 
 // Logs only. The script and panic requests post their modal after esp_http_client_perform() returns:

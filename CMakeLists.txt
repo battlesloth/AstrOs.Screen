@@ -43,6 +43,8 @@ include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 
 add_definitions(
     -include${CMAKE_SOURCE_DIR}/main/lvgl_macros.h
+    # cJSON parses by recursion, and its default of 1000 levels overflows a task's stack. The sync needs 4.
+    -DCJSON_NESTING_LIMIT=16
 )
 
 project(main)
